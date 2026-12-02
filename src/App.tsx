@@ -19,11 +19,11 @@ import { applySystemBarsTheme } from './services/systemBars';
 import { checkWinner, getAIMove } from './services/ai';
 import {
   getCommunityChatReply,
-  getCommunityGreeting,
   getCommunityPlayerSkill,
   getCommunityResultReaction,
   getDynamicCommunityOnlinePlayers,
   getDynamicCommunityProfiles,
+  getRealisticChatTimings,
   isCommunityPlayerUid
 } from './services/communityPlayers';
 import {
@@ -42,6 +42,7 @@ import {
   listenToLiveMatchMoves,
   listenToMatch,
   listenToOnlinePlayers,
+  listenToOpponentTyping,
   listenToOutgoingChallenge,
   loginWithEmail,
   logOut,
@@ -50,6 +51,7 @@ import {
   requestMatchRestart,
   sendChatMessage,
   sendDirectChallenge,
+  setMatchTypingStatus,
   setupMatchPresenceAndWatchOpponent,
   setupPresence,
   syncUserProfile,
@@ -139,9 +141,11 @@ export default function App() {
   const [isMatchmaking, setIsMatchmaking] = useState(false);
   const [matchmakingTime, setMatchmakingTime] = useState(0);
   const matchmakingCancelRef = useRef<(() => Promise<void>) | null>(null);
+  const matchmakingAbortRef = useRef<{ cancelled: boolean } | null>(null);
   const matchmakingTimerRef = useRef<any>(null);
   const [createdRoomCode, setCreatedRoomCode] = useState<string | null>(null);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [opponentTypingName, setOpponentTypingName] = useState<string | null>(null);
   const [restartRequestedByMe, setRestartRequestedByMe] = useState(false);
   const [hasRulesPermissionNotice, setHasRulesPermissionNotice] = useState(false);
   const [outgoingChallenge, setOutgoingChallenge] = useState<{
@@ -154,6 +158,11 @@ export default function App() {
     name: string;
   } | null>(null);
   const communityChatTimerRef = useRef<any>(null);
+  const communityTypingTimerRef = useRef<any>(null);
+  const pendingUserMessagesRef = useRef<string[]>([]);
+  const chatMessagesRef = useRef<ChatMessage[]>(chatMessages);
+  const scoresRef = useRef(scores);
+  const moveHistoryLenRef = useRef<number>(0);
 
   // Refs to prevent listener leaks, stale closures, and duplicate round endings
   const outgoingChallengeUnsubRef = useRef<(() => void) | null>(null);
@@ -174,6 +183,15 @@ export default function App() {
   useEffect(() => {
     profileRef.current = profile;
   }, [profile]);
+  useEffect(() => {
+    chatMessagesRef.current = chatMessages;
+  }, [chatMessages]);
+  useEffect(() => {
+    scoresRef.current = scores;
+  }, [scores]);
+  useEffect(() => {
+    moveHistoryLenRef.current = moveHistory.length;
+  }, [moveHistory.length]);
 
   // Modals
   const [resultModal, setResultModal] = useState<{
@@ -231,6 +249,7 @@ export default function App() {
   // Cleanup active matchmaking / challenge / room waiters on unmount
   useEffect(() => {
     return () => {
+      if (matchmakingAbortRef.current) matchmakingAbortRef.current.cancelled = true;
       if (matchmakingTimerRef.current) clearInterval(matchmakingTimerRef.current);
       if (matchmakingCancelRef.current) matchmakingCancelRef.current().catch(() => {});
       if (outgoingChallengeUnsubRef.current) outgoingChallengeUnsubRef.current();
@@ -238,6 +257,7 @@ export default function App() {
       if (privateRoomWaiterRef.current) privateRoomWaiterRef.current();
       if (aiMoveTimerRef.current) clearTimeout(aiMoveTimerRef.current);
       if (communityChatTimerRef.current) clearTimeout(communityChatTimerRef.current);
+      if (communityTypingTimerRef.current) clearTimeout(communityTypingTimerRef.current);
     };
   }, []);
 
@@ -662,10 +682,16 @@ export default function App() {
     };
     window.addEventListener('offline', handleMyOffline);
 
-    // 4. Chat listener
+    // 4. Chat listener + Real-time WhatsApp-style opponent typing listener
     const unsubChat = listenToChat(activeOnlineMatchId, (messages) => {
       setChatMessages(messages);
     });
+
+    const unsubTyping = currentUser
+      ? listenToOpponentTyping(activeOnlineMatchId, currentUser.uid, (typerName) => {
+          setOpponentTypingName(typerName);
+        })
+      : () => {};
 
     return () => {
       window.removeEventListener('offline', handleMyOffline);
@@ -673,6 +699,11 @@ export default function App() {
       unsubLive();
       unsubMatch();
       unsubChat();
+      unsubTyping();
+      setOpponentTypingName(null);
+      if (currentUser) {
+        setMatchTypingStatus(activeOnlineMatchId, currentUser.uid, false);
+      }
     };
   }, [activeOnlineMatchId, myOnlineSymbol, currentUser]);
 
@@ -692,6 +723,47 @@ export default function App() {
       clearTimeout(communityChatTimerRef.current);
       communityChatTimerRef.current = null;
     }
+    if (communityTypingTimerRef.current) {
+      clearTimeout(communityTypingTimerRef.current);
+      communityTypingTimerRef.current = null;
+    }
+    pendingUserMessagesRef.current = [];
+    setOpponentTypingName(null);
+  };
+
+  const scheduleCommunityPostMatchReaction = (res: 'win' | 'loss' | 'draw', opp: { uid: string; name: string }) => {
+    // Only send a post-match GG reaction if the player actually chatted during this match!
+    const mySenderUid = currentUser?.uid || profileRef.current.uid || 'me';
+    const playerHasChatted = chatMessagesRef.current.some((m) => m.senderUid === mySenderUid);
+    if (!playerHasChatted) return;
+
+    cancelPendingCommunityChat();
+    const recentBotTexts = chatMessagesRef.current
+      .filter((m) => m.senderUid === opp.uid)
+      .map((m) => m.text);
+    const replyText = getCommunityResultReaction(res, opp.uid, opp.name, recentBotTexts);
+    const { readDelayMs, typingDurationMs } = getRealisticChatTimings(replyText);
+
+    communityTypingTimerRef.current = setTimeout(() => {
+      communityTypingTimerRef.current = null;
+      setOpponentTypingName(opp.name);
+
+      communityChatTimerRef.current = setTimeout(() => {
+        communityChatTimerRef.current = null;
+        setOpponentTypingName(null);
+        sound.playClick();
+        setChatMessages((prev) => [
+          ...prev,
+          {
+            id: 'sim_msg_' + Date.now().toString(36),
+            senderUid: opp.uid,
+            senderName: opp.name,
+            text: replyText,
+            timestamp: Date.now()
+          }
+        ]);
+      }, typingDurationMs);
+    }, readDelayMs);
   };
 
   const startComputerMatch = () => {
@@ -800,23 +872,7 @@ export default function App() {
           activeCommunityOpponent ? 'Online Challenge' : `AI (${aiDifficulty})`
         );
         if (activeCommunityOpponent) {
-          const opp = activeCommunityOpponent;
-          cancelPendingCommunityChat();
-          communityChatTimerRef.current = setTimeout(() => {
-            setChatMessages((prev) => {
-              const recentBotTexts = prev.filter((m) => m.senderUid === opp.uid).map((m) => m.text);
-              return [
-                ...prev,
-                {
-                  id: 'sim_msg_' + Date.now().toString(36),
-                  senderUid: opp.uid,
-                  senderName: opp.name,
-                  text: getCommunityResultReaction(res, opp.uid, opp.name, recentBotTexts),
-                  timestamp: Date.now()
-                }
-              ];
-            });
-          }, 700);
+          scheduleCommunityPostMatchReaction(res, activeCommunityOpponent);
         }
       } else {
         // Local 2-Player
@@ -865,23 +921,7 @@ export default function App() {
         activeCommunityOpponent ? 'Online Challenge' : `AI (${aiDifficulty})`
       );
       if (activeCommunityOpponent) {
-        const opp = activeCommunityOpponent;
-        cancelPendingCommunityChat();
-        communityChatTimerRef.current = setTimeout(() => {
-          setChatMessages((prev) => {
-            const recentBotTexts = prev.filter((m) => m.senderUid === opp.uid).map((m) => m.text);
-            return [
-              ...prev,
-              {
-                id: 'sim_msg_' + Date.now().toString(36),
-                senderUid: opp.uid,
-                senderName: opp.name,
-                text: getCommunityResultReaction(res, opp.uid, opp.name, recentBotTexts),
-                timestamp: Date.now()
-              }
-            ];
-          });
-        }, 700);
+        scheduleCommunityPostMatchReaction(res, activeCommunityOpponent);
       }
     } else {
       setCurrentTurn('X');
@@ -1130,6 +1170,7 @@ export default function App() {
     setMyOnlineSymbol(undefined);
     setCurrentRoomCode(undefined);
     setChatMessages([]);
+    setOpponentTypingName(null);
     setRestartRequestedByMe(false);
     setResultModal({ isOpen: false, outcome: null, earnedXP: 0 });
     setGameMode('computer');
@@ -1147,6 +1188,9 @@ export default function App() {
     clearOutgoingChallenge(true);
     clearPendingPrivateRoom(true);
 
+    const abortSignal = { cancelled: false };
+    matchmakingAbortRef.current = abortSignal;
+
     haptics.trigger([30, 40, 30]);
     setIsMatchmaking(true);
     setMatchmakingTime(0);
@@ -1163,42 +1207,63 @@ export default function App() {
       const queueHandler = await joinMatchmakingQueue(
         profileRef.current,
         (matchId, role) => {
+          if (abortSignal.cancelled) return;
           if (matchmakingTimerRef.current) {
             clearInterval(matchmakingTimerRef.current);
             matchmakingTimerRef.current = null;
           }
           matchmakingCancelRef.current = null;
+          matchmakingAbortRef.current = null;
           setIsMatchmaking(false);
           sound.playJoin();
           haptics.trigger([40, 40, 80]);
           addToast('Match found! Entering arena...', 'success');
           enterOnlineArena(matchId, role);
         },
-        () => {}
+        () => {},
+        abortSignal
       );
+
+      // If user clicked Cancel while joinMatchmakingQueue was still in flight, clean up immediately!
+      if (abortSignal.cancelled) {
+        queueHandler.cancel().catch(() => {});
+        return;
+      }
 
       matchmakingCancelRef.current = queueHandler.cancel;
     } catch (err: any) {
+      if (abortSignal.cancelled) return;
       if (matchmakingTimerRef.current) {
         clearInterval(matchmakingTimerRef.current);
         matchmakingTimerRef.current = null;
       }
+      matchmakingAbortRef.current = null;
       setIsMatchmaking(false);
       addToast(`Matchmaking error: ${err.message}`, 'error');
     }
   };
 
-  const handleCancelMatchmaking = async () => {
-    if (matchmakingCancelRef.current) {
-      await matchmakingCancelRef.current();
-      matchmakingCancelRef.current = null;
+  const handleCancelMatchmaking = () => {
+    // 0ms INSTANT synchronous UI cancel (never hangs waiting for Firestore network cleanup!)
+    if (matchmakingAbortRef.current) {
+      matchmakingAbortRef.current.cancelled = true;
+      matchmakingAbortRef.current = null;
     }
     if (matchmakingTimerRef.current) {
       clearInterval(matchmakingTimerRef.current);
       matchmakingTimerRef.current = null;
     }
+    const cancelFn = matchmakingCancelRef.current;
+    matchmakingCancelRef.current = null;
+
     setIsMatchmaking(false);
+    setMatchmakingTime(0);
     addToast('Matchmaking cancelled.');
+
+    // Fire-and-forget Firestore ticket cleanup in background
+    if (cancelFn) {
+      cancelFn().catch(() => {});
+    }
   };
 
   const handleCreatePrivateRoom = async () => {
@@ -1284,20 +1349,6 @@ export default function App() {
           });
           setScores({ X: 0, O: 0, draws: 0 });
           setActiveTab('arena');
-
-          // Friendly opening message so match chat feels immediately alive
-          communityChatTimerRef.current = setTimeout(() => {
-            setChatMessages((prev) => [
-              ...prev,
-              {
-                id: 'sim_greet_' + Date.now().toString(36),
-                senderUid: targetUid,
-                senderName: targetName,
-                text: getCommunityGreeting(targetUid, targetName),
-                timestamp: Date.now()
-              }
-            ]);
-          }, 950);
         }, 1600);
         return;
       }
@@ -1364,6 +1415,7 @@ export default function App() {
 
   const handleSendChatMessage = (text: string) => {
     if (activeOnlineMatchId && currentUser) {
+      setMatchTypingStatus(activeOnlineMatchId, currentUser.uid, false);
       sendChatMessage(activeOnlineMatchId, text, currentUser.uid, profile.displayName || 'Player');
       return;
     }
@@ -1380,33 +1432,94 @@ export default function App() {
       };
       setChatMessages((prev) => [...prev, myMsg]);
 
-      cancelPendingCommunityChat();
-      const replyDelay = 750 + Math.floor(Math.random() * 850);
+      // Combine rapid consecutive messages cleanly & reply with realistic human reading + typing dots
+      if (communityChatTimerRef.current) {
+        clearTimeout(communityChatTimerRef.current);
+        communityChatTimerRef.current = null;
+      }
+      if (communityTypingTimerRef.current) {
+        clearTimeout(communityTypingTimerRef.current);
+        communityTypingTimerRef.current = null;
+      }
+
+      pendingUserMessagesRef.current = [...pendingUserMessagesRef.current, text].slice(-3);
+      const combinedUserText = pendingUserMessagesRef.current.join(' ');
       const myPlayerName = profileRef.current.displayName || 'Player';
-      communityChatTimerRef.current = setTimeout(() => {
-        setChatMessages((prev) => {
-          const recentBotTexts = prev.filter((m) => m.senderUid === opp.uid).map((m) => m.text);
-          return [
+      const recentBotTexts = chatMessagesRef.current
+        .filter((m) => m.senderUid === opp.uid)
+        .map((m) => m.text);
+
+      const replyText = getCommunityChatReply(
+        combinedUserText,
+        opp.uid,
+        opp.name,
+        myPlayerName,
+        recentBotTexts,
+        {
+          scoreX: scoresRef.current.X,
+          scoreO: scoresRef.current.O,
+          movesCount: moveHistoryLenRef.current,
+          isGameOver
+        }
+      );
+
+      const { readDelayMs, typingDurationMs } = getRealisticChatTimings(replyText);
+
+      // Phase 1: Natural reading pause before opponent starts typing
+      communityTypingTimerRef.current = setTimeout(() => {
+        communityTypingTimerRef.current = null;
+        setOpponentTypingName(opp.name);
+
+        // Phase 2: Realistic mobile typing duration with live WhatsApp-style dots
+        communityChatTimerRef.current = setTimeout(() => {
+          communityChatTimerRef.current = null;
+          pendingUserMessagesRef.current = [];
+          setOpponentTypingName(null);
+          sound.playClick();
+          setChatMessages((prev) => [
             ...prev,
             {
               id: 'sim_reply_' + Date.now().toString(36),
               senderUid: opp.uid,
               senderName: opp.name,
-              text: getCommunityChatReply(text, opp.uid, opp.name, myPlayerName, recentBotTexts),
+              text: replyText,
               timestamp: Date.now()
             }
-          ];
-        });
-      }, replyDelay);
+          ]);
+        }, typingDurationMs);
+      }, readDelayMs);
     }
   };
 
+  const handleChatTypingChange = useCallback(
+    (isTyping: boolean) => {
+      if (gameMode === 'online' && activeOnlineMatchId && currentUser) {
+        setMatchTypingStatus(
+          activeOnlineMatchId,
+          currentUser.uid,
+          isTyping,
+          profileRef.current.displayName || 'Opponent'
+        );
+      }
+    },
+    [gameMode, activeOnlineMatchId, currentUser]
+  );
+
   // Theme Cycling
   const handleThemeCycle = () => {
-    const themes: AppTheme[] = ['light', 'neon', 'black', 'ocean', 'emerald', 'crimson'];
+    const themes: AppTheme[] = ['crimson', 'ocean', 'emerald', 'light', 'neon', 'black'];
+    const labels: Record<AppTheme, string> = {
+      crimson: 'Arcade Berry',
+      ocean: 'Sky Kingdom',
+      emerald: 'Jungle Quest',
+      light: 'Playroom',
+      neon: 'Cyber Arcade',
+      black: 'Obsidian Pro'
+    };
     const nextIdx = (themes.indexOf(theme) + 1) % themes.length;
-    setTheme(themes[nextIdx]);
-    addToast(`Theme: ${themes[nextIdx].toUpperCase()}`);
+    const nextTheme = themes[nextIdx];
+    setTheme(nextTheme);
+    addToast(`Theme: ${labels[nextTheme]}`);
   };
 
   // Highest real player level so Top 20 community veterans always stay adaptively ahead (Level 100+)
@@ -1420,7 +1533,7 @@ export default function App() {
     return maxLvl;
   }, [leaderboard, profile.level]);
 
-  // Merge real Firebase leaderboard with Level 100+ daily-growing community players (Strictly Top 20!)
+  // Merge real Firebase leaderboard with Level 100+ daily-growing community players (Strictly Top 20: #1 Anmol, #2 Joban)
   const mergedLeaderboard = useMemo(() => {
     const byUid = new Map<string, UserProfile>();
     const communityProfiles = getDynamicCommunityProfiles(communityTick, highestRealLevel);
@@ -1430,9 +1543,13 @@ export default function App() {
     leaderboard.forEach((p) => {
       if (p.uid) byUid.set(p.uid, p);
     });
-    return Array.from(byUid.values())
-      .sort((a, b) => (b.level || 1) - (a.level || 1) || (b.xp || 0) - (a.xp || 0))
-      .slice(0, 20);
+    const all = Array.from(byUid.values());
+    const top1 = all.find((p) => p.uid === 'sim_anmol');
+    const top2 = all.find((p) => p.uid === 'sim_joban');
+    const rest = all
+      .filter((p) => p.uid !== 'sim_anmol' && p.uid !== 'sim_joban')
+      .sort((a, b) => (b.level || 1) - (a.level || 1) || (b.xp || 0) - (a.xp || 0));
+    return [...(top1 ? [top1] : []), ...(top2 ? [top2] : []), ...rest].slice(0, 20);
   }, [leaderboard, communityTick, highestRealLevel]);
 
   // Merge real online Firebase players (always listed first!) with dynamically varying active players (4-18)
@@ -1468,6 +1585,29 @@ export default function App() {
   const isGuestSession = !isSignedInAccount;
   const showEntryGate = !isSignedInAccount && !hasChosenEntryMode;
 
+  const navigateToTab = (tab: TabScreen) => {
+    if (activeTab === 'arena' && gameMode === 'online' && tab !== 'arena') {
+      setConfirmDialog({
+        title: 'Leave Online Match?',
+        message: 'Leaving now will end this live match for both players.',
+        confirmLabel: 'Leave Match',
+        onConfirm: () => {
+          setConfirmDialog(null);
+          handleExitOnline(true);
+          setActiveTab(tab);
+        }
+      });
+      return;
+    }
+    if (activeTab === 'arena' && activeCommunityOpponent && tab !== 'arena') {
+      cancelPendingAIMove();
+      cancelPendingCommunityChat();
+      setActiveCommunityOpponent(null);
+      setChatMessages([]);
+    }
+    setActiveTab(tab);
+  };
+
   return (
     <div className="min-h-screen flex flex-col max-w-lg mx-auto shadow-2xl relative select-none">
       {/* Toast notifications */}
@@ -1481,6 +1621,9 @@ export default function App() {
         soundEnabled={soundEnabled}
         onToggleSound={() => setSoundEnabled((prev) => !prev)}
         onOpenAuth={() => setAuthModalOpen(true)}
+        onGoHome={() => navigateToTab('home')}
+        onOpenSettings={() => navigateToTab(activeTab === 'settings' ? 'home' : 'settings')}
+        activeTab={activeTab}
         isLoggedIn={isSignedInAccount}
         userDisplayName={profile.displayName}
       />
@@ -1515,7 +1658,7 @@ export default function App() {
       )}
 
       {/* Main Content Area */}
-      <main className={`flex-1 px-4 py-4 overflow-x-hidden ${isKeyboardOpen ? 'pb-6' : 'pb-32'}`}>
+      <main className={`flex-1 px-4 py-4 overflow-x-hidden ${isKeyboardOpen ? 'pb-6' : 'pb-28'}`}>
         {activeTab === 'home' && (
           <HomeScreen
             profile={profile}
@@ -1567,6 +1710,8 @@ export default function App() {
             myUid={currentUser?.uid || profile.uid}
             restartRequestedByMe={restartRequestedByMe}
             isCommunityMatch={Boolean(activeCommunityOpponent)}
+            opponentTypingName={opponentTypingName}
+            onTypingChange={handleChatTypingChange}
           />
         )}
 
@@ -1628,6 +1773,12 @@ export default function App() {
           <ProfileScreen
             profile={profile}
             unlockedAchievements={unlockedAchievements}
+            history={history}
+            onClearHistory={() => {
+              storage.clearHistory();
+              setHistory([]);
+              addToast('Match history cleared.');
+            }}
             onSaveProfile={async (displayName, avatarUrl, avatarEmoji) => {
               const isRealUser = Boolean(currentUser && !currentUser.isAnonymous);
               const updated = {
@@ -1708,61 +1859,29 @@ export default function App() {
       {!isKeyboardOpen && (
         <BottomNav
           activeTab={activeTab}
-          onTabChange={(tab) => {
-            if (activeTab === 'arena' && gameMode === 'online') {
-              setConfirmDialog({
-                title: 'Leave Online Match?',
-                message: 'Leaving now will end this live match for both players.',
-                confirmLabel: 'Leave Match',
-                onConfirm: () => {
-                  setConfirmDialog(null);
-                  handleExitOnline(true);
-                  setActiveTab(tab);
-                }
-              });
-              return;
-            }
-            if (activeTab === 'arena' && activeCommunityOpponent && tab !== 'arena') {
-              cancelPendingAIMove();
-              cancelPendingCommunityChat();
-              setActiveCommunityOpponent(null);
-              setChatMessages([]);
-            }
-            setActiveTab(tab);
-          }}
+          onTabChange={navigateToTab}
           onlinePlayerCount={mergedOnlinePlayers.length}
         />
       )}
 
       {/* In-App Confirmation Dialog */}
       {confirmDialog && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150">
-          <div
-            className="w-full max-w-xs rounded-3xl border p-5 flex flex-col items-center text-center shadow-2xl"
-            style={{
-              backgroundColor: 'var(--bg-card)',
-              borderColor: 'var(--border-subtle)'
-            }}
-          >
-            <h3 className="font-display font-black text-lg" style={{ color: 'var(--text-main)' }}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm animate-in fade-in duration-150">
+          <div className="card-3d w-full max-w-xs p-6 flex flex-col items-center text-center animate-in zoom-in-95 duration-200">
+            <h3 className="font-display font-bold text-xl" style={{ color: 'var(--text-main)' }}>
               {confirmDialog.title}
             </h3>
-            <p className="text-xs mt-1.5 mb-5 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+            <p className="text-xs font-medium mt-2 mb-5 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
               {confirmDialog.message}
             </p>
-            <div className="flex w-full gap-2">
+            <div className="flex w-full gap-2.5">
               <button
                 type="button"
                 onClick={() => {
                   sound.playClick();
                   setConfirmDialog(null);
                 }}
-                className="flex-1 py-2.5 rounded-xl border text-xs font-bold active:scale-95 cursor-pointer"
-                style={{
-                  backgroundColor: 'var(--bg-surface-elevated)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-main)'
-                }}
+                className="btn-3d-surface flex-1 py-2.5 text-xs font-bold"
               >
                 Cancel
               </button>
@@ -1772,8 +1891,11 @@ export default function App() {
                   sound.playClick();
                   confirmDialog.onConfirm();
                 }}
-                className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold active:scale-95 cursor-pointer"
-                style={{ backgroundColor: 'var(--danger)' }}
+                className="btn-3d flex-1 py-2.5 text-xs font-display font-bold"
+                style={{
+                  background: 'linear-gradient(180deg, #f43f5e, #e11d48)',
+                  boxShadow: '0 4px 0 #9f1239'
+                }}
               >
                 {confirmDialog.confirmLabel}
               </button>

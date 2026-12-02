@@ -2,6 +2,8 @@ import React, { useState, useRef, useEffect } from 'react';
 import { AIDifficulty, Board, ChatMessage, GameMode, Player } from '../types/game';
 import { sound } from '../services/sound';
 import { haptics } from '../services/haptics';
+import { PieceO, PieceX, WinningStrikeOverlay } from './GamePieces';
+import { LogOut, RotateCcw, Send, Undo2 } from 'lucide-react';
 
 interface GameArenaProps {
   mode: GameMode;
@@ -26,6 +28,8 @@ interface GameArenaProps {
   myUid?: string;
   restartRequestedByMe?: boolean;
   isCommunityMatch?: boolean;
+  opponentTypingName?: string | null;
+  onTypingChange?: (isTyping: boolean) => void;
 }
 
 export const GameArena: React.FC<GameArenaProps> = ({
@@ -50,14 +54,28 @@ export const GameArena: React.FC<GameArenaProps> = ({
   onSendMessage,
   myUid,
   restartRequestedByMe,
-  isCommunityMatch = false
+  isCommunityMatch = false,
+  opponentTypingName = null,
+  onTypingChange
 }) => {
   const [chatText, setChatText] = useState('');
   const chatEndRef = useRef<HTMLDivElement>(null);
+  const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isTypingSentRef = useRef<boolean>(false);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [chatMessages]);
+  }, [chatMessages, opponentTypingName]);
+
+  useEffect(() => {
+    return () => {
+      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+      if (isTypingSentRef.current) {
+        isTypingSentRef.current = false;
+        onTypingChange?.(false);
+      }
+    };
+  }, [onTypingChange]);
 
   const handleCellClick = (idx: number) => {
     if (isGameOver || board[idx] !== null) return;
@@ -67,139 +85,200 @@ export const GameArena: React.FC<GameArenaProps> = ({
     onCellClick(idx);
   };
 
+  const notifyTyping = (typing: boolean) => {
+    if (!onTypingChange) return;
+    if (typingTimeoutRef.current) {
+      clearTimeout(typingTimeoutRef.current);
+      typingTimeoutRef.current = null;
+    }
+    if (typing) {
+      isTypingSentRef.current = true;
+      onTypingChange(true);
+      typingTimeoutRef.current = setTimeout(() => {
+        isTypingSentRef.current = false;
+        onTypingChange(false);
+      }, 2400);
+    } else if (isTypingSentRef.current) {
+      isTypingSentRef.current = false;
+      onTypingChange(false);
+    }
+  };
+
   const handleSendChat = (e: React.FormEvent) => {
     e.preventDefault();
     if (!chatText.trim() || !onSendMessage) return;
+    notifyTyping(false);
     onSendMessage(chatText.trim());
     setChatText('');
   };
 
   const sendQuickEmoji = (emoji: string) => {
+    sound.playClick();
     if (onSendMessage) {
+      notifyTyping(false);
       onSendMessage(emoji);
     }
   };
 
   const isMyTurn = mode !== 'online' || !mySymbol || currentTurn === mySymbol;
+  const xActive = currentTurn === 'X' && !isGameOver;
+  const oActive = currentTurn === 'O' && !isGameOver;
+
+  const turnLabel = isGameOver
+    ? 'Match Over'
+    : mode === 'online'
+    ? isMyTurn
+      ? 'Your Turn'
+      : "Opponent's Turn"
+    : isCommunityMatch
+    ? currentTurn === 'X'
+      ? 'Your Turn'
+      : "Opponent's Turn"
+    : mode === 'computer'
+    ? currentTurn === 'X'
+      ? 'Your Turn'
+      : 'Bot Thinking...'
+    : `${currentTurn === 'X' ? playerXName : playerOName}'s Turn`;
 
   return (
     <div className="flex flex-col items-center w-full max-w-sm mx-auto gap-4 animate-in fade-in duration-200">
-      {/* Scoreboard HUD */}
-      <div
-        className="w-full rounded-2xl border p-3 flex items-center justify-between shadow-sm"
-        style={{
-          backgroundColor: 'var(--bg-card)',
-          borderColor: 'var(--border-subtle)'
-        }}
-      >
-        {/* Player X */}
-        <div className={`flex flex-col items-center flex-1 transition-transform ${currentTurn === 'X' && !isGameOver ? 'scale-105' : 'opacity-80'}`}>
-          <span className="text-xs font-bold max-w-[90px] truncate" style={{ color: 'var(--text-main)' }}>
-            {playerXName} {(mode === 'online' && mySymbol === 'X') || isCommunityMatch ? '(You)' : ''}
-          </span>
+      {/* Pro Face-Off VS Scoreboard */}
+      <div className="w-full grid grid-cols-[1fr_auto_1fr] items-center gap-2.5">
+        {/* Player X Card */}
+        <div
+          className={`card-3d rounded-2xl p-2.5 flex items-center gap-2.5 transition-all duration-150 ${
+            xActive ? 'scale-[1.03]' : 'opacity-75'
+          }`}
+          style={{
+            borderColor: xActive ? 'var(--player-x)' : 'var(--border-subtle)'
+          }}
+        >
           <div
-            className="w-8 h-8 rounded-lg flex items-center justify-center font-display font-extrabold text-lg my-1 border-2"
-            style={{
-              borderColor: 'var(--player-x)',
-              color: 'var(--player-x)',
-              backgroundColor: currentTurn === 'X' && !isGameOver ? 'rgba(99, 102, 241, 0.15)' : 'transparent'
-            }}
+            className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
+            style={{ backgroundColor: 'var(--bg-surface-elevated)' }}
           >
-            X
+            <PieceX size="68%" />
           </div>
-          <span className="font-display font-bold text-base" style={{ color: 'var(--text-muted)' }}>
-            {scoreX}
-          </span>
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-bold truncate" style={{ color: 'var(--text-main)' }}>
+              {playerXName}
+            </div>
+            <div className="font-display font-bold text-xl leading-none tabular-nums mt-0.5" style={{ color: 'var(--player-x)' }}>
+              {scoreX}
+            </div>
+          </div>
         </div>
 
-        {/* Turn Pill */}
-        <div className="flex flex-col items-center px-2">
-          <div
-            className="px-3 py-1 rounded-full text-xs font-bold tracking-wider uppercase font-display border shadow-sm transition-all"
+        {/* Center VS Badge */}
+        <div className="flex flex-col items-center">
+          <span
+            className="font-display font-bold text-sm px-2.5 py-1 rounded-xl"
             style={{
               backgroundColor: 'var(--bg-surface-elevated)',
-              borderColor: 'var(--border-accent)',
-              color: currentTurn === 'X' ? 'var(--player-x)' : 'var(--player-o)'
+              color: 'var(--text-muted)'
             }}
           >
-            {isGameOver
-              ? 'MATCH OVER'
-              : mode === 'online'
-              ? isMyTurn
-                ? 'YOUR TURN'
-                : "OPPONENT'S TURN"
-              : isCommunityMatch
-              ? currentTurn === 'X'
-                ? 'YOUR TURN'
-                : "OPPONENT'S TURN"
-              : mode === 'computer' && currentTurn === 'O'
-              ? 'AI THINKING...'
-              : `${currentTurn} TURN`}
-          </div>
+            VS
+          </span>
           {roomCode && (
-            <span className="text-[10px] font-mono font-bold mt-1 text-slate-400">
-              ROOM: {roomCode}
+            <span className="text-[10px] font-mono font-bold mt-1" style={{ color: 'var(--accent-primary)' }}>
+              #{roomCode}
             </span>
           )}
         </div>
 
-        {/* Player O */}
-        <div className={`flex flex-col items-center flex-1 transition-transform ${currentTurn === 'O' && !isGameOver ? 'scale-105' : 'opacity-80'}`}>
-          <span className="text-xs font-bold max-w-[90px] truncate" style={{ color: 'var(--text-main)' }}>
-            {playerOName} {mode === 'online' && mySymbol === 'O' ? '(You)' : ''}
-          </span>
+        {/* Player O Card */}
+        <div
+          className={`card-3d rounded-2xl p-2.5 flex items-center gap-2.5 flex-row-reverse text-right transition-all duration-150 ${
+            oActive ? 'scale-[1.03]' : 'opacity-75'
+          }`}
+          style={{
+            borderColor: oActive ? 'var(--player-o)' : 'var(--border-subtle)'
+          }}
+        >
           <div
-            className="w-8 h-8 rounded-lg flex items-center justify-center font-display font-extrabold text-lg my-1 border-2"
-            style={{
-              borderColor: 'var(--player-o)',
-              color: 'var(--player-o)',
-              backgroundColor: currentTurn === 'O' && !isGameOver ? 'rgba(14, 165, 233, 0.15)' : 'transparent'
-            }}
+            className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
+            style={{ backgroundColor: 'var(--bg-surface-elevated)' }}
           >
-            O
+            <PieceO size="68%" />
           </div>
-          <span className="font-display font-bold text-base" style={{ color: 'var(--text-muted)' }}>
-            {scoreO}
-          </span>
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-bold truncate" style={{ color: 'var(--text-main)' }}>
+              {playerOName}
+            </div>
+            <div className="font-display font-bold text-xl leading-none tabular-nums mt-0.5" style={{ color: 'var(--player-o)' }}>
+              {scoreO}
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* AI Difficulty Selector (Single player vs XO Bot only) */}
-      {mode === 'computer' && !isCommunityMatch && (
+      {/* Turn Indicator Banner + Optional Bot Difficulty Switcher */}
+      <div className="w-full flex items-center justify-between gap-2">
         <div
-          className="w-full flex rounded-xl border p-1"
+          className="flex-1 h-10 rounded-2xl border-2 flex items-center justify-center gap-2 font-display font-bold text-sm tracking-wide"
           style={{
-            backgroundColor: 'var(--bg-surface-elevated)',
-            borderColor: 'var(--border-subtle)'
+            backgroundColor: 'var(--bg-card)',
+            borderColor: isGameOver
+              ? 'var(--success)'
+              : currentTurn === 'X'
+              ? 'var(--player-x)'
+              : 'var(--player-o)',
+            color: isGameOver
+              ? 'var(--success)'
+              : currentTurn === 'X'
+              ? 'var(--player-x)'
+              : 'var(--player-o)'
           }}
         >
-          {(['easy', 'classic', 'hard'] as AIDifficulty[]).map((diff) => (
-            <button
-              key={diff}
-              onClick={() => {
-                sound.playClick();
-                onChangeAIDifficulty(diff);
-              }}
-              className={`flex-1 py-1.5 rounded-lg text-xs font-bold capitalize transition-all ${
-                aiDifficulty === diff
-                  ? 'bg-[var(--accent-primary)] text-white shadow-sm'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'
-              }`}
-            >
-              {diff === 'hard' ? 'Hard (Minimax)' : diff}
-            </button>
-          ))}
+          {!isGameOver && (
+            <span className="w-4 h-4 flex items-center justify-center">
+              {currentTurn === 'X' ? <PieceX size="100%" /> : <PieceO size="100%" />}
+            </span>
+          )}
+          <span className="truncate">{turnLabel}</span>
         </div>
-      )}
 
-      {/* Tic Tac Toe 3x3 Board */}
-      <div
-        className="w-[min(88vw,340px)] h-[min(88vw,340px)] grid grid-cols-3 grid-rows-3 gap-2.5 p-2.5 rounded-3xl border shadow-xl relative"
-        style={{
-          backgroundColor: 'var(--bg-surface-elevated)',
-          borderColor: 'var(--border-subtle)'
-        }}
-      >
+        {mode === 'computer' && !isCommunityMatch && (
+          <div
+            className="flex rounded-2xl border-2 p-1 gap-0.5"
+            style={{
+              backgroundColor: 'var(--bg-surface-elevated)',
+              borderColor: 'var(--border-subtle)'
+            }}
+          >
+            {(
+              [
+                { id: 'easy', label: 'Easy' },
+                { id: 'classic', label: 'Smart' },
+                { id: 'hard', label: 'Pro' }
+              ] as { id: AIDifficulty; label: string }[]
+            ).map((diff) => (
+              <button
+                key={diff.id}
+                type="button"
+                onClick={() => {
+                  sound.playClick();
+                  onChangeAIDifficulty(diff.id);
+                }}
+                className={`px-2.5 py-1 rounded-xl text-xs font-display font-bold transition-all cursor-pointer ${
+                  aiDifficulty === diff.id ? 'text-white shadow-sm' : ''
+                }`}
+                style={
+                  aiDifficulty === diff.id
+                    ? { backgroundColor: 'var(--accent-primary)' }
+                    : { color: 'var(--text-muted)' }
+                }
+              >
+                {diff.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* 3D Tactile 3x3 Arcade Game Board */}
+      <div className="w-[min(88vw,344px)] h-[min(88vw,344px)] board-tray-3d rounded-[30px] p-3 grid grid-cols-3 grid-rows-3 gap-3 relative">
         {board.map((cell, idx) => {
           const isWinningCell = winningLine.includes(idx);
           const isClickable =
@@ -211,93 +290,93 @@ export const GameArena: React.FC<GameArenaProps> = ({
           return (
             <button
               key={idx}
+              type="button"
               onClick={() => handleCellClick(idx)}
               disabled={!isClickable}
-              className={`rounded-2xl border flex items-center justify-center font-display font-black text-5xl sm:text-6xl select-none transition-all duration-150 ${
-                isClickable
-                  ? 'cursor-pointer active:scale-95 hover:bg-[var(--bg-surface-elevated)]'
-                  : 'cursor-default'
+              aria-label={`Cell ${idx + 1}${cell ? ` ${cell}` : ''}`}
+              className={`rounded-2xl tile-3d flex items-center justify-center select-none relative ${
+                isClickable ? 'cursor-pointer' : 'cursor-default'
               } ${isWinningCell ? 'win-pulse' : ''}`}
-              style={{
-                backgroundColor: isWinningCell
-                  ? 'rgba(16, 185, 129, 0.2)'
-                  : 'var(--bg-surface)',
-                borderColor: isWinningCell ? 'var(--success)' : 'var(--border-subtle)',
-                color: cell === 'X' ? 'var(--player-x)' : 'var(--player-o)'
-              }}
+              style={
+                isWinningCell
+                  ? {
+                      backgroundColor: 'rgba(16, 185, 129, 0.22)',
+                      borderColor: '#10b981'
+                    }
+                  : undefined
+              }
             >
-              {cell}
+              {cell === 'X' && <PieceX size="66%" animate />}
+              {cell === 'O' && <PieceO size="66%" animate />}
             </button>
           );
         })}
+
+        {/* Animated Victory Strike-Through Line */}
+        {winningLine.length === 3 && <WinningStrikeOverlay winningLine={winningLine} />}
       </div>
 
-      {/* Action Buttons Row */}
-      <div className="w-full flex items-center gap-2">
+      {/* Chunky 3D Action Controls */}
+      <div className="w-full flex items-center gap-2.5 pt-1">
         {mode !== 'online' && !isCommunityMatch && (
           <button
+            type="button"
             onClick={() => {
               sound.playClick();
               onUndo();
             }}
-            className="flex-1 py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-transform active:scale-95"
-            style={{
-              backgroundColor: 'var(--bg-surface-elevated)',
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--text-main)'
-            }}
+            className="flex-1 h-12 rounded-2xl btn-3d-surface text-xs font-display font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+            style={{ color: 'var(--text-main)' }}
           >
-            <span>↩</span>
+            <Undo2 size={17} strokeWidth={2.5} />
             <span>Undo</span>
           </button>
         )}
 
         <button
+          type="button"
           onClick={() => {
             sound.playClick();
             onRestart();
           }}
-          className="flex-1 py-2.5 px-3 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-transform active:scale-95 shadow-md"
-          style={{
-            backgroundColor: 'var(--accent-primary)'
-          }}
+          className="flex-1 h-12 rounded-2xl btn-3d text-white text-sm font-display font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+          style={{ backgroundColor: 'var(--accent-primary)' }}
         >
-          <span>🔄</span>
-          <span>{restartRequestedByMe ? 'Waiting...' : 'Restart'}</span>
+          <RotateCcw size={17} strokeWidth={2.5} />
+          <span>{restartRequestedByMe ? 'Waiting...' : 'New Round'}</span>
         </button>
 
         <button
+          type="button"
           onClick={() => {
             sound.playClick();
             onExit();
           }}
-          className="py-2.5 px-4 rounded-xl border text-xs font-bold flex items-center justify-center gap-1 transition-transform active:scale-95"
-          style={{
-            backgroundColor: 'var(--bg-surface-elevated)',
-            borderColor: 'var(--border-subtle)',
-            color: 'var(--danger)'
-          }}
+          className="h-12 px-4 rounded-2xl btn-3d-surface text-xs font-display font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+          style={{ color: 'var(--danger)' }}
         >
-          Exit
+          <LogOut size={16} strokeWidth={2.5} />
+          <span>Exit</span>
         </button>
       </div>
 
-      {/* Online & Challenge Match Chat & Reactions Bar */}
+      {/* Online & Challenge Match Chat & Quick Reactions */}
       {(mode === 'online' || isCommunityMatch) && (
-        <div
-          className="w-full rounded-2xl border flex flex-col overflow-hidden shadow-sm"
-          style={{
-            backgroundColor: 'var(--bg-card)',
-            borderColor: 'var(--border-subtle)'
-          }}
-        >
-          {/* Quick reactions strip */}
-          <div className="flex items-center justify-around p-1.5 border-b text-base" style={{ borderColor: 'var(--border-subtle)' }}>
+        <div className="w-full card-3d rounded-3xl flex flex-col overflow-hidden">
+          {/* Quick Emoji Reaction Bar */}
+          <div
+            className="flex items-center justify-around px-2 py-1.5 border-b-2"
+            style={{
+              borderColor: 'var(--border-subtle)',
+              backgroundColor: 'var(--bg-surface-elevated)'
+            }}
+          >
             {['🔥', '👏', '😮', '🤝', '😂', '💀', '👑'].map((emoji) => (
               <button
                 key={emoji}
+                type="button"
                 onClick={() => sendQuickEmoji(emoji)}
-                className="hover:scale-125 transition-transform active:scale-95 p-1"
+                className="w-9 h-9 rounded-xl flex items-center justify-center text-lg hover:scale-115 active:scale-90 transition-transform cursor-pointer"
                 title={`Send ${emoji}`}
               >
                 {emoji}
@@ -305,61 +384,115 @@ export const GameArena: React.FC<GameArenaProps> = ({
             ))}
           </div>
 
-          {/* Messages list */}
-          <div className="h-32 p-2.5 overflow-y-auto flex flex-col gap-1.5 text-xs">
-            {chatMessages.length === 0 ? (
-              <div className="text-center text-slate-400 my-auto text-[11px]">
-                Match chat is active. Send a message or reaction!
+          {/* Messages Stream */}
+          <div className="h-36 p-3 overflow-y-auto flex flex-col gap-1.5 text-xs">
+            {chatMessages.length === 0 && !opponentTypingName ? (
+              <div className="text-center my-auto text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
+                Say hi or tap a reaction!
               </div>
             ) : (
-              chatMessages.map((msg, i) => {
-                const isMine = msg.senderUid === myUid;
-                return (
+              <>
+                {chatMessages.map((msg, i) => {
+                  const isMine = msg.senderUid === myUid;
+                  return (
+                    <div
+                      key={msg.id || i}
+                      className={`flex flex-col max-w-[82%] rounded-2xl px-3 py-1.5 break-words ${
+                        isMine
+                          ? 'self-end text-white rounded-br-sm'
+                          : 'self-start border rounded-bl-sm'
+                      }`}
+                      style={
+                        isMine
+                          ? { backgroundColor: 'var(--accent-primary)' }
+                          : {
+                              backgroundColor: 'var(--bg-surface-elevated)',
+                              borderColor: 'var(--border-subtle)',
+                              color: 'var(--text-main)'
+                            }
+                      }
+                    >
+                      {!isMine && (
+                        <span className="text-[10px] font-bold opacity-70">{msg.senderName}</span>
+                      )}
+                      <span className="text-xs font-medium leading-snug">{msg.text}</span>
+                    </div>
+                  );
+                })}
+
+                {/* WhatsApp-Style Live Typing Indicator Bubble */}
+                {opponentTypingName && (
                   <div
-                    key={msg.id || i}
-                    className={`flex flex-col max-w-[80%] rounded-xl px-2.5 py-1.5 break-words ${
-                      isMine
-                        ? 'self-end bg-[var(--accent-primary)] text-white rounded-br-xs'
-                        : 'self-start bg-[var(--bg-surface-elevated)] border rounded-bl-xs'
-                    }`}
-                    style={!isMine ? { borderColor: 'var(--border-subtle)', color: 'var(--text-main)' } : {}}
+                    className="self-start flex items-center gap-2 rounded-2xl rounded-bl-sm border px-3 py-2 animate-in fade-in duration-150"
+                    style={{
+                      backgroundColor: 'var(--bg-surface-elevated)',
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-muted)'
+                    }}
+                    aria-live="polite"
                   >
-                    {!isMine && (
-                      <span className="text-[9px] font-bold text-slate-400">
-                        {msg.senderName}
-                      </span>
-                    )}
-                    <span className="text-xs">{msg.text}</span>
+                    <span className="text-[11px] font-bold">{opponentTypingName}</span>
+                    <span className="flex items-center gap-1 pt-0.5" aria-label="typing">
+                      <span
+                        className="w-1.5 h-1.5 rounded-full typing-dot"
+                        style={{ backgroundColor: 'var(--accent-primary)', animationDelay: '0ms' }}
+                      />
+                      <span
+                        className="w-1.5 h-1.5 rounded-full typing-dot"
+                        style={{ backgroundColor: 'var(--accent-primary)', animationDelay: '180ms' }}
+                      />
+                      <span
+                        className="w-1.5 h-1.5 rounded-full typing-dot"
+                        style={{ backgroundColor: 'var(--accent-primary)', animationDelay: '360ms' }}
+                      />
+                    </span>
                   </div>
-                );
-              })
+                )}
+              </>
             )}
             <div ref={chatEndRef} />
           </div>
 
-          {/* Chat input */}
-          <form onSubmit={handleSendChat} className="flex border-t scroll-mb-6" style={{ borderColor: 'var(--border-subtle)' }}>
+          {/* Keyboard-Safe Chat Input */}
+          <form
+            onSubmit={handleSendChat}
+            className="flex items-center gap-1.5 p-2 border-t-2 scroll-mb-6"
+            style={{
+              borderColor: 'var(--border-subtle)',
+              backgroundColor: 'var(--bg-surface-elevated)'
+            }}
+          >
             <input
               type="text"
               value={chatText}
-              onChange={(e) => setChatText(e.target.value)}
+              onChange={(e) => {
+                const val = e.target.value;
+                setChatText(val);
+                notifyTyping(val.trim().length > 0);
+              }}
+              onBlur={() => notifyTyping(false)}
               onFocus={(e) => {
                 const target = e.currentTarget;
                 setTimeout(() => {
                   target.scrollIntoView({ behavior: 'smooth', block: 'center' });
                 }, 200);
               }}
-              placeholder="Type in match chat..."
+              placeholder="Message..."
               maxLength={150}
-              className="flex-1 px-3 py-2.5 text-base bg-transparent outline-none scroll-mt-24 scroll-mb-8"
-              style={{ color: 'var(--text-main)' }}
+              className="flex-1 h-10 px-3 rounded-xl border text-base outline-none scroll-mt-24 scroll-mb-8"
+              style={{
+                backgroundColor: 'var(--bg-card)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-main)'
+              }}
             />
             <button
               type="submit"
-              className="px-4 py-2.5 text-xs font-bold text-white transition-opacity hover:opacity-90 active:scale-95 cursor-pointer"
+              aria-label="Send message"
+              className="w-11 h-10 rounded-xl text-white flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
               style={{ backgroundColor: 'var(--accent-primary)' }}
             >
-              Send
+              <Send size={17} strokeWidth={2.5} />
             </button>
           </form>
         </div>

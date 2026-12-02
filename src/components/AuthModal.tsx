@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { sound } from '../services/sound';
+import { PieceO, PieceX } from './GamePieces';
+import { Eye, EyeOff, Lock, LogIn, Mail, User, UserPlus, X, Zap } from 'lucide-react';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -76,7 +78,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         onClose();
       } else {
         if (!fullName.trim()) {
-          setErrorMsg('Please enter your full name.');
+          setErrorMsg('Please enter your player name.');
           setLoading(false);
           return;
         }
@@ -131,13 +133,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           paddingBottom: 'max(2rem, env(safe-area-inset-bottom))'
         }}
       >
-        <div
-          className="w-full max-w-[372px] rounded-[28px] border p-6 flex flex-col items-center text-center shadow-2xl relative"
-          style={{
-            backgroundColor: 'var(--bg-card)',
-            borderColor: 'var(--border-subtle)'
-          }}
-        >
+        <div className="card-3d w-full max-w-[380px] p-6 flex flex-col items-center text-center relative">
           {!isEntryGate && (
             <button
               type="button"
@@ -146,53 +142,64 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 onClose();
               }}
               aria-label="Close"
-              className="absolute top-3.5 right-3.5 w-10 h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer"
-              style={{ color: 'var(--text-muted)' }}
+              className="absolute top-3.5 right-3.5 w-9 h-9 rounded-xl flex items-center justify-center transition-transform active:scale-90 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--bg-surface-elevated)',
+                color: 'var(--text-muted)'
+              }}
             >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M18 6 6 18" />
-                <path d="m6 6 12 12" />
-              </svg>
+              <X className="w-4 h-4" strokeWidth={2.8} />
             </button>
           )}
 
-          {/* Brand Emblem */}
-          <div className="relative mb-3">
-            <div
-              className="absolute -inset-1.5 rounded-[22px] opacity-25 blur-md pointer-events-none"
-              style={{
-                background: 'linear-gradient(135deg, var(--accent-primary), var(--accent-secondary))'
-              }}
-            />
-            <div
-              className="relative w-16 h-16 rounded-2xl p-[2px] shadow-lg"
-              style={{
-                background: 'linear-gradient(135deg, var(--accent-primary), var(--accent-secondary))'
-              }}
-            >
-              <img
-                src="/icon.png"
-                alt="XO Arena"
-                className="w-full h-full object-cover rounded-[14px]"
+          {/* Playful 3D Brand Stage */}
+          <div className="relative flex items-center justify-center gap-3 mb-3">
+            <div className="w-9 h-9 -rotate-12 float-gentle opacity-90">
+              <PieceX className="w-full h-full" animate={false} />
+            </div>
+
+            <div className="relative">
+              <div
+                className="absolute -inset-1.5 rounded-[22px] opacity-30 blur-md pointer-events-none"
+                style={{
+                  background: 'linear-gradient(135deg, var(--accent-primary), var(--accent-secondary))'
+                }}
               />
+              <div
+                className="relative w-16 h-16 rounded-2xl p-[3px]"
+                style={{
+                  background: 'linear-gradient(135deg, var(--accent-primary), var(--accent-secondary))',
+                  boxShadow: '0 5px 0 var(--accent-primary-dark)'
+                }}
+              >
+                <img
+                  src="/icon.png"
+                  alt="XO Arena"
+                  className="w-full h-full object-cover rounded-[13px]"
+                />
+              </div>
+            </div>
+
+            <div className="w-9 h-9 rotate-12 float-gentle opacity-90" style={{ animationDelay: '0.6s' }}>
+              <PieceO className="w-full h-full" animate={false} />
             </div>
           </div>
 
           <h2
-            className="font-display font-black text-2xl tracking-wider leading-tight"
+            className="font-display font-bold text-3xl tracking-tight leading-none"
             style={{ color: 'var(--text-main)' }}
           >
             XO ARENA
           </h2>
-          <p className="text-[13px] mt-1 mb-5 leading-snug" style={{ color: 'var(--text-muted)' }}>
+          <p className="text-xs font-medium mt-1.5 mb-5" style={{ color: 'var(--text-muted)' }}>
             {tab === 'signin'
-              ? 'Sign in to play online & save your rank'
-              : 'Create your player profile to compete'}
+              ? 'Sign in to play online & save rank'
+              : 'Create your player profile'}
           </p>
 
-          {/* Clean Segmented Switcher */}
+          {/* 3D Segmented Switcher */}
           <div
-            className="w-full grid grid-cols-2 gap-1 p-1 rounded-2xl border mb-5"
+            className="w-full grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl border-2 mb-5"
             style={{
               backgroundColor: 'var(--bg-surface-elevated)',
               borderColor: 'var(--border-subtle)'
@@ -205,20 +212,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 setTab('signin');
                 setErrorMsg('');
               }}
-              className={`min-h-[42px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
-                tab === 'signin' ? 'text-white shadow-sm' : ''
+              className={`min-h-[42px] rounded-xl text-sm font-display font-bold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+                tab === 'signin' ? 'text-white' : ''
               }`}
               style={
                 tab === 'signin'
-                  ? { backgroundColor: 'var(--accent-primary)' }
+                  ? {
+                      backgroundColor: 'var(--accent-primary)',
+                      boxShadow: '0 3px 0 var(--accent-primary-dark)'
+                    }
                   : { color: 'var(--text-muted)' }
               }
             >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
-                <polyline points="10 17 15 12 10 7" />
-                <line x1="15" x2="3" y1="12" y2="12" />
-              </svg>
+              <LogIn className="w-4 h-4" strokeWidth={2.6} />
               <span>Sign In</span>
             </button>
             <button
@@ -228,27 +234,25 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 setTab('register');
                 setErrorMsg('');
               }}
-              className={`min-h-[42px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
-                tab === 'register' ? 'text-white shadow-sm' : ''
+              className={`min-h-[42px] rounded-xl text-sm font-display font-bold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+                tab === 'register' ? 'text-white' : ''
               }`}
               style={
                 tab === 'register'
-                  ? { backgroundColor: 'var(--accent-primary)' }
+                  ? {
+                      backgroundColor: 'var(--accent-primary)',
+                      boxShadow: '0 3px 0 var(--accent-primary-dark)'
+                    }
                   : { color: 'var(--text-muted)' }
               }
             >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-                <circle cx="9" cy="7" r="4" />
-                <line x1="19" x2="19" y1="8" y2="14" />
-                <line x1="22" x2="16" y1="11" y2="11" />
-              </svg>
+              <UserPlus className="w-4 h-4" strokeWidth={2.6} />
               <span>Register</span>
             </button>
           </div>
 
           {errorMsg && (
-            <div className="w-full mb-4 px-3.5 py-2.5 rounded-xl bg-rose-500/12 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs text-left font-semibold leading-snug">
+            <div className="w-full mb-4 px-3.5 py-2.5 rounded-2xl bg-rose-500/15 border-2 border-rose-500/35 text-rose-600 dark:text-rose-400 text-xs text-left font-bold leading-snug">
               {errorMsg}
             </div>
           )}
@@ -258,15 +262,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             {tab === 'register' && (
               <>
                 <div>
-                  <label className="text-xs font-semibold block mb-1.5" style={{ color: 'var(--text-main)' }}>
+                  <label className="text-xs font-bold block mb-1.5" style={{ color: 'var(--text-main)' }}>
                     Player Name
                   </label>
                   <div className="relative flex items-center">
-                    <span className="absolute left-3.5 pointer-events-none opacity-60" style={{ color: 'var(--text-muted)' }}>
-                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
-                        <circle cx="12" cy="7" r="4" />
-                      </svg>
+                    <span className="absolute left-3.5 pointer-events-none" style={{ color: 'var(--text-muted)' }}>
+                      <User className="w-4 h-4" strokeWidth={2.4} />
                     </span>
                     <input
                       type="text"
@@ -276,7 +277,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       onChange={(e) => setFullName(e.target.value)}
                       placeholder="Enter your name"
                       maxLength={20}
-                      className="w-full h-12 pl-10 pr-3.5 rounded-xl border text-base outline-none font-medium transition-colors focus:border-[var(--accent-primary)]"
+                      className="w-full h-12 pl-10 pr-3.5 rounded-2xl border-2 text-base outline-none font-semibold transition-colors focus:border-[var(--accent-primary)]"
                       style={{
                         backgroundColor: 'var(--bg-surface-elevated)',
                         borderColor: 'var(--border-subtle)',
@@ -287,11 +288,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold block mb-1.5" style={{ color: 'var(--text-main)' }}>
-                    Choose Avatar
+                  <label className="text-xs font-bold block mb-1.5" style={{ color: 'var(--text-main)' }}>
+                    Pick Avatar
                   </label>
                   <div
-                    className="grid grid-cols-6 gap-1.5 p-2 rounded-xl border"
+                    className="grid grid-cols-6 gap-1.5 p-2 rounded-2xl border-2"
                     style={{
                       backgroundColor: 'var(--bg-surface-elevated)',
                       borderColor: 'var(--border-subtle)'
@@ -305,10 +306,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                           sound.playClick();
                           setSelectedEmoji(emoji);
                         }}
-                        className={`h-9 rounded-lg flex items-center justify-center text-lg transition-transform active:scale-90 cursor-pointer ${
+                        className={`h-10 rounded-xl flex items-center justify-center text-xl transition-transform active:scale-90 cursor-pointer ${
                           selectedEmoji === emoji
-                            ? 'border-2 border-[var(--accent-primary)] bg-[var(--bg-card)] shadow-sm'
-                            : 'border border-transparent'
+                            ? 'border-2 border-[var(--accent-primary)] bg-[var(--bg-card)] shadow-sm scale-105'
+                            : 'border-2 border-transparent'
                         }`}
                       >
                         {emoji}
@@ -320,15 +321,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             )}
 
             <div>
-              <label className="text-xs font-semibold block mb-1.5" style={{ color: 'var(--text-main)' }}>
-                Email Address
+              <label className="text-xs font-bold block mb-1.5" style={{ color: 'var(--text-main)' }}>
+                Email
               </label>
               <div className="relative flex items-center">
-                <span className="absolute left-3.5 pointer-events-none opacity-60" style={{ color: 'var(--text-muted)' }}>
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <rect width="20" height="16" x="2" y="4" rx="2" />
-                    <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
-                  </svg>
+                <span className="absolute left-3.5 pointer-events-none" style={{ color: 'var(--text-muted)' }}>
+                  <Mail className="w-4 h-4" strokeWidth={2.4} />
                 </span>
                 <input
                   type="email"
@@ -341,7 +339,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   value={email}
                   onChange={(e) => setEmail(e.target.value.replace(/\s+/g, ''))}
                   placeholder="name@example.com"
-                  className="w-full h-12 pl-10 pr-3.5 rounded-xl border text-base outline-none transition-colors focus:border-[var(--accent-primary)]"
+                  className="w-full h-12 pl-10 pr-3.5 rounded-2xl border-2 text-base font-medium outline-none transition-colors focus:border-[var(--accent-primary)]"
                   style={{
                     backgroundColor: 'var(--bg-surface-elevated)',
                     borderColor: 'var(--border-subtle)',
@@ -352,15 +350,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
 
             <div>
-              <label className="text-xs font-semibold block mb-1.5" style={{ color: 'var(--text-main)' }}>
+              <label className="text-xs font-bold block mb-1.5" style={{ color: 'var(--text-main)' }}>
                 Password
               </label>
               <div className="relative flex items-center">
-                <span className="absolute left-3.5 pointer-events-none opacity-60" style={{ color: 'var(--text-muted)' }}>
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
-                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                  </svg>
+                <span className="absolute left-3.5 pointer-events-none" style={{ color: 'var(--text-muted)' }}>
+                  <Lock className="w-4 h-4" strokeWidth={2.4} />
                 </span>
                 <input
                   type={showPassword ? 'text' : 'password'}
@@ -368,8 +363,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   autoComplete={tab === 'signin' ? 'current-password' : 'new-password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minimum 6 characters"
-                  className="w-full h-12 pl-10 pr-12 rounded-xl border text-base outline-none transition-colors focus:border-[var(--accent-primary)]"
+                  placeholder="Min 6 characters"
+                  className="w-full h-12 pl-10 pr-12 rounded-2xl border-2 text-base font-medium outline-none transition-colors focus:border-[var(--accent-primary)]"
                   style={{
                     backgroundColor: 'var(--bg-surface-elevated)',
                     borderColor: 'var(--border-subtle)',
@@ -380,21 +375,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   type="button"
                   onClick={() => setShowPassword((s) => !s)}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-1.5 w-10 h-10 flex items-center justify-center rounded-lg opacity-70 hover:opacity-100 cursor-pointer"
+                  className="absolute right-1.5 w-10 h-10 flex items-center justify-center rounded-xl opacity-75 hover:opacity-100 cursor-pointer"
                   style={{ color: 'var(--text-muted)' }}
                 >
                   {showPassword ? (
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" />
-                      <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" />
-                      <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" />
-                      <path d="m2 2 20 20" />
-                    </svg>
+                    <EyeOff className="w-4 h-4" strokeWidth={2.4} />
                   ) : (
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
-                      <circle cx="12" cy="12" r="3" />
-                    </svg>
+                    <Eye className="w-4 h-4" strokeWidth={2.4} />
                   )}
                 </button>
               </div>
@@ -403,21 +390,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <button
               type="submit"
               disabled={loading}
-              className="w-full h-12 mt-1 rounded-xl text-white font-bold text-sm tracking-wide shadow-lg transition-transform active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-              style={{
-                background: 'linear-gradient(135deg, var(--accent-primary), var(--accent-secondary))'
-              }}
+              className="btn-3d w-full h-12 mt-1 text-base font-display font-bold tracking-wide disabled:opacity-50"
             >
               {loading ? 'Please wait...' : tab === 'signin' ? 'Sign In' : 'Create Account'}
             </button>
           </form>
 
           <div className="flex items-center gap-3 w-full my-4">
-            <div className="flex-1 h-px" style={{ backgroundColor: 'var(--border-subtle)' }} />
-            <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+            <div className="flex-1 h-0.5 rounded-full" style={{ backgroundColor: 'var(--border-subtle)' }} />
+            <span className="text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
               or
             </span>
-            <div className="flex-1 h-px" style={{ backgroundColor: 'var(--border-subtle)' }} />
+            <div className="flex-1 h-0.5 rounded-full" style={{ backgroundColor: 'var(--border-subtle)' }} />
           </div>
 
           <button
@@ -427,23 +411,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               onContinueGuest();
               onClose();
             }}
-            className="w-full h-11 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition-transform active:scale-[0.98] cursor-pointer"
-            style={{
-              backgroundColor: 'var(--bg-surface-elevated)',
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--text-main)'
-            }}
+            className="btn-3d-surface w-full h-11 text-xs font-bold"
           >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ color: 'var(--accent-primary)' }}>
-              <path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z" />
-            </svg>
-            <span>Play as Guest (Offline Mode)</span>
+            <Zap className="w-4 h-4" strokeWidth={2.6} style={{ color: 'var(--accent-primary)' }} />
+            <span>Play as Guest (Offline)</span>
           </button>
         </div>
 
         {/* Clean Grounding Footer */}
         <p
-          className="mt-5 text-[11px] font-semibold tracking-wider text-center"
+          className="mt-5 text-[11px] font-bold tracking-wider text-center"
           style={{ color: 'var(--text-muted)' }}
         >
           XO ARENA v1.0.0 · MADE BY PBX

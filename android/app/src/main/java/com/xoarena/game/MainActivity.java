@@ -36,9 +36,9 @@ public class MainActivity extends BridgeActivity {
         if (rootContentView != null) {
             // Restore last applied theme colors immediately on cold start (zero color flash!)
             SharedPreferences prefs = getSharedPreferences(PREFS_THEME, MODE_PRIVATE);
-            final String initStatus = prefs.getString("statusHex", "#ffe4e6");
-            final String initNav = prefs.getString("navHex", "#ffe4e6");
-            final String initBg = prefs.getString("bgBaseHex", "#fff1f2");
+            final String initStatus = prefs.getString("statusHex", "#fff0f3");
+            final String initNav = prefs.getString("navHex", "#fff0f3");
+            final String initBg = prefs.getString("bgBaseHex", "#fff7f8");
             final boolean initDark = prefs.getBoolean("isDarkBars", false);
 
             applySystemBarColors(initStatus, initNav, initBg, initDark, false);

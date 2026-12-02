@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import confetti from 'canvas-confetti';
 import { sound } from '../services/sound';
+import { Handshake, RotateCcw, Sparkles, Swords, Trophy, X } from 'lucide-react';
 
 interface ResultModalProps {
   isOpen: boolean;
@@ -23,8 +24,8 @@ export const ResultModal: React.FC<ResultModalProps> = ({
     if (isOpen && outcome === 'win') {
       try {
         confetti({
-          particleCount: 80,
-          spread: 70,
+          particleCount: 85,
+          spread: 75,
           origin: { y: 0.6 }
         });
       } catch {
@@ -37,58 +38,103 @@ export const ResultModal: React.FC<ResultModalProps> = ({
 
   const isWin = outcome === 'win';
   const isLoss = outcome === 'loss';
-  const isDraw = outcome === 'draw';
+
+  const emblemStyle: React.CSSProperties = isWin
+    ? {
+        background: 'linear-gradient(145deg, #fbbf24, #f59e0b)',
+        boxShadow: '0 6px 0 #b45309, 0 14px 28px -6px rgba(245,158,11,0.5)'
+      }
+    : isLoss
+    ? {
+        background: 'linear-gradient(145deg, var(--accent-primary), var(--accent-primary-dark))',
+        boxShadow: '0 6px 0 var(--accent-primary-dark), 0 14px 24px -6px var(--accent-glow)'
+      }
+    : {
+        background: 'linear-gradient(145deg, var(--accent-secondary), var(--accent-secondary-dark))',
+        boxShadow: '0 6px 0 var(--accent-secondary-dark), 0 14px 24px -6px rgba(14,165,233,0.4)'
+      };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150">
-      <div
-        className="w-full max-w-sm rounded-3xl border p-6 flex flex-col items-center text-center shadow-2xl relative animate-in zoom-in-95 duration-200"
-        style={{
-          backgroundColor: 'var(--bg-card)',
-          borderColor: 'var(--border-subtle)'
-        }}
-      >
-        <div className="text-5xl mb-2 animate-bounce">
-          {isWin ? '🏆' : isLoss ? '💀' : '🤝'}
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm animate-in fade-in duration-150">
+      <div className="card-3d w-full max-w-xs p-6 flex flex-col items-center text-center relative animate-in zoom-in-95 duration-200">
+        <button
+          type="button"
+          onClick={() => {
+            sound.playClick();
+            onClose();
+          }}
+          aria-label="Close"
+          className="absolute top-3 right-3 w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer active:scale-90 transition-transform"
+          style={{
+            backgroundColor: 'var(--bg-surface-elevated)',
+            color: 'var(--text-muted)'
+          }}
+        >
+          <X className="w-4 h-4" strokeWidth={2.8} />
+        </button>
+
+        {/* 3D Trophy / Emblem */}
+        <div
+          className="w-20 h-20 rounded-3xl flex items-center justify-center text-white mb-4 piece-pop"
+          style={emblemStyle}
+        >
+          {isWin ? (
+            <Trophy className="w-10 h-10" strokeWidth={2.4} />
+          ) : isLoss ? (
+            <Swords className="w-9 h-9" strokeWidth={2.4} />
+          ) : (
+            <Handshake className="w-10 h-10" strokeWidth={2.4} />
+          )}
         </div>
 
-        <h2 className="font-display font-black text-2xl tracking-wider" style={{ color: 'var(--text-main)' }}>
-          {isWin ? 'VICTORY!' : isLoss ? 'DEFEAT' : 'STALEMATE DRAW'}
+        <h2
+          className="font-display font-bold text-3xl tracking-tight leading-none"
+          style={{ color: 'var(--text-main)' }}
+        >
+          {isWin ? 'YOU WIN!' : isLoss ? 'NICE TRY!' : "IT'S A TIE!"}
         </h2>
 
-        <p className="text-xs mt-1 mb-4" style={{ color: 'var(--text-muted)' }}>
+        <p className="text-sm font-medium mt-1.5" style={{ color: 'var(--text-muted)' }}>
           {isWin
-            ? `${winnerName || 'You'} claimed total victory!`
+            ? `${winnerName || 'You'} won this round!`
             : isLoss
-            ? 'The opposing force emerged victorious.'
-            : 'Deadlock between evenly matched competitors.'}
-          <span className="block mt-1 font-bold text-[var(--accent-primary)]">
-            +{earnedXP} XP Earned
-          </span>
+            ? 'Ready for a quick rematch?'
+            : 'Super close match!'}
         </p>
 
-        <div className="flex w-full gap-2">
+        {/* XP Reward Highlight */}
+        <div
+          className="mt-4 mb-5 px-4 py-2 rounded-2xl border-2 flex items-center gap-2 font-display font-bold text-base tabular-nums"
+          style={{
+            backgroundColor: 'var(--bg-surface-elevated)',
+            borderColor: 'var(--border-subtle)',
+            color: 'var(--accent-primary)'
+          }}
+        >
+          <Sparkles className="w-4 h-4" strokeWidth={2.6} />
+          <span>+{earnedXP} XP</span>
+        </div>
+
+        <div className="flex flex-col w-full gap-2.5">
           <button
+            type="button"
             onClick={() => {
               sound.playClick();
               onPlayAgain();
             }}
-            className="flex-1 py-3 rounded-xl text-white font-bold text-xs shadow-md transition-transform active:scale-95 cursor-pointer"
-            style={{ backgroundColor: 'var(--accent-primary)' }}
+            className="btn-3d w-full py-3.5 text-base font-display font-bold tracking-wide"
           >
-            Play Again
+            <RotateCcw className="w-5 h-5" strokeWidth={2.6} />
+            <span>Play Again</span>
           </button>
+
           <button
+            type="button"
             onClick={() => {
               sound.playClick();
               onClose();
             }}
-            className="flex-1 py-3 rounded-xl border text-xs font-bold transition-transform active:scale-95 cursor-pointer"
-            style={{
-              backgroundColor: 'var(--bg-surface-elevated)',
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--text-main)'
-            }}
+            className="btn-3d-surface w-full py-2.5 text-sm font-bold"
           >
             Close
           </button>

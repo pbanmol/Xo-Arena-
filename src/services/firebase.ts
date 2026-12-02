@@ -631,7 +631,8 @@ export async function searchUserByNumericUidOrName(searchTerm: string): Promise<
 export async function joinMatchmakingQueue(
   profile: UserProfile,
   onMatched: (matchId: string, role: Player) => void,
-  onStatusChange: (status: string) => void
+  onStatusChange: (status: string) => void,
+  abortSignal?: { cancelled: boolean }
 ) {
   if (!auth.currentUser || auth.currentUser.isAnonymous) {
     throw new Error('Please sign in with an account to use Quick Match.');
@@ -648,6 +649,8 @@ export async function joinMatchmakingQueue(
   let myMatchRef: ReturnType<typeof doc> | null = null;
   let myMatchId: string | null = null;
   let myQueuedAt = Date.now();
+
+  const isAborted = () => isCancelled || Boolean(abortSignal?.cancelled);
 
   let unsubMyMatch: Unsubscribe | null = null;
   let unsubWaiting: Unsubscribe | null = null;
@@ -674,25 +677,18 @@ export async function joinMatchmakingQueue(
   };
 
   const finishMatch = (matchId: string, role: Player) => {
-    if (hasMatched || isCancelled) return;
+    if (hasMatched || isAborted()) return;
     hasMatched = true;
     cleanupListeners();
     onMatched(matchId, role);
   };
 
-  const deleteMyWaitingDoc = async () => {
+  const deleteMyWaitingDoc = () => {
     if (!myMatchRef) return;
     const refToDelete = myMatchRef;
-    try {
-      await runTransaction(db, async (tx) => {
-        const snap = await tx.get(refToDelete);
-        if (snap.exists() && snap.data().status === 'waiting_quick' && !snap.data().playerOUid) {
-          tx.delete(refToDelete);
-        }
-      });
-    } catch {
-      // ignore cleanup failures
-    }
+    myMatchRef = null;
+    // Fast non-blocking cleanup so Cancel never hangs on slow/offline Firestore transactions
+    deleteDoc(refToDelete).catch(() => {});
   };
 
   onStatusChange('Searching for opponent...');
@@ -723,10 +719,11 @@ export async function joinMatchmakingQueue(
     candidates.sort((a, b) => a.queuedAt - b.queuedAt);
 
     for (const cand of candidates) {
-      if (hasMatched || isCancelled) break;
+      if (hasMatched || isAborted()) break;
       const candRef = doc(db, 'matches', cand.id);
       try {
         const claimed = await runTransaction(db, async (tx) => {
+          if (isAborted()) return false;
           const snap = await tx.get(candRef);
           if (!snap.exists()) return false;
           const m = snap.data() as OnlineMatch;
@@ -755,7 +752,7 @@ export async function joinMatchmakingQueue(
     console.warn('Initial matchmaking scan notice:', err);
   }
 
-  if (isCancelled || hasMatched) {
+  if (isAborted() || hasMatched) {
     return { cancel: async () => {} };
   }
 
@@ -785,11 +782,17 @@ export async function joinMatchmakingQueue(
 
   await setDoc(myMatchRef, waitingMatch);
 
+  // If user cancelled while setDoc was in flight, delete immediately and exit
+  if (isAborted()) {
+    deleteMyWaitingDoc();
+    return { cancel: async () => {} };
+  }
+
   // Step 3: Listen to our own match doc for an opponent claiming us
   unsubMyMatch = onSnapshot(
     myMatchRef,
     (snap) => {
-      if (hasMatched || isCancelled || !snap.exists()) return;
+      if (hasMatched || isAborted() || !snap.exists()) return;
       const data = snap.data() as OnlineMatch;
       if (data.status === 'active' && data.playerOUid && myMatchId) {
         finishMatch(myMatchId, 'X');
@@ -802,7 +805,7 @@ export async function joinMatchmakingQueue(
 
   // Step 4: Pair cleanly even if 2 players clicked Quick Match at the EXACT same millisecond
   const tryPairWhileWaiting = async () => {
-    if (hasMatched || isCancelled || isPairing || !myMatchRef) return;
+    if (hasMatched || isAborted() || isPairing || !myMatchRef) return;
     isPairing = true;
     try {
       const snap = await getDocs(waitingQuery);
@@ -880,7 +883,7 @@ export async function joinMatchmakingQueue(
   unsubWaiting = onSnapshot(
     waitingQuery,
     () => {
-      if (!hasMatched && !isCancelled) {
+      if (!hasMatched && !isAborted()) {
         tryPairWhileWaiting();
       }
     },
@@ -891,7 +894,7 @@ export async function joinMatchmakingQueue(
 
   // Heartbeat keeps our waiting ticket fresh while searching
   heartbeatTimer = setInterval(() => {
-    if (hasMatched || isCancelled || !myMatchRef) return;
+    if (hasMatched || isAborted() || !myMatchRef) return;
     updateDoc(myMatchRef, {
       queuedAt: Date.now(),
       updatedAt: serverTimestamp()
@@ -900,7 +903,7 @@ export async function joinMatchmakingQueue(
 
   // Fallback periodic pairing check
   pollingTimer = setInterval(() => {
-    if (!hasMatched && !isCancelled) {
+    if (!hasMatched && !isAborted()) {
       tryPairWhileWaiting();
     }
   }, 1500);
@@ -910,7 +913,7 @@ export async function joinMatchmakingQueue(
       isCancelled = true;
       cleanupListeners();
       if (!hasMatched) {
-        await deleteMyWaitingDoc();
+        deleteMyWaitingDoc();
       }
     }
   };
@@ -1671,6 +1674,88 @@ export async function sendChatMessage(matchId: string, text: string, senderUid: 
     text,
     timestamp: serverTimestamp()
   });
+}
+
+/**
+ * REAL-TIME TYPING INDICATOR (WhatsApp-style live typing dots for online matches via RTDB)
+ */
+export function setMatchTypingStatus(
+  matchId: string,
+  uid: string,
+  isTyping: boolean,
+  senderName?: string
+) {
+  if (!matchId || !uid) return;
+  const typingRef = ref(rtdb, `/match_typing/${matchId}/${uid}`);
+  if (isTyping) {
+    onDisconnect(typingRef).remove().catch(() => {});
+    set(typingRef, {
+      isTyping: true,
+      name: senderName || 'Opponent',
+      ts: Date.now()
+    }).catch(() => {});
+  } else {
+    set(typingRef, null).catch(() => {});
+  }
+}
+
+export function listenToOpponentTyping(
+  matchId: string,
+  myUid: string,
+  onTypingChange: (typingName: string | null) => void
+): Unsubscribe {
+  if (!matchId || !myUid) return () => {};
+  const typingRootRef = ref(rtdb, `/match_typing/${matchId}`);
+  let expiryTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearExpiry = () => {
+    if (expiryTimer) {
+      clearTimeout(expiryTimer);
+      expiryTimer = null;
+    }
+  };
+
+  const unsub = onValue(
+    typingRootRef,
+    (snap) => {
+      clearExpiry();
+      const val = snap.val();
+      if (!val || typeof val !== 'object') {
+        onTypingChange(null);
+        return;
+      }
+
+      const now = Date.now();
+      let activeTyper: string | null = null;
+      let latestTs = 0;
+
+      Object.entries(val).forEach(([uid, data]: [string, any]) => {
+        if (uid !== myUid && data?.isTyping === true) {
+          const ts = Number(data.ts || 0);
+          const age = now - ts;
+          if (age < 7500 && ts >= latestTs) {
+            latestTs = ts;
+            activeTyper = data.name || 'Opponent';
+          }
+        }
+      });
+
+      onTypingChange(activeTyper);
+      if (activeTyper) {
+        expiryTimer = setTimeout(() => {
+          onTypingChange(null);
+        }, 6500);
+      }
+    },
+    () => {
+      onTypingChange(null);
+    }
+  );
+
+  return () => {
+    clearExpiry();
+    unsub();
+  };
 }
 
 /**

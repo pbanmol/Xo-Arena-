@@ -1,6 +1,7 @@
 import React from 'react';
 import { DirectChallenge } from '../types/game';
 import { sound } from '../services/sound';
+import { Check, Swords, X } from 'lucide-react';
 
 interface ChallengeModalProps {
   challenge: DirectChallenge | null;
@@ -16,56 +17,78 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
   if (!challenge) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150">
-      <div
-        className="w-full max-w-sm rounded-3xl border p-6 flex flex-col items-center text-center shadow-2xl animate-in zoom-in-95 duration-200"
-        style={{
-          backgroundColor: 'var(--bg-card)',
-          borderColor: 'var(--border-subtle)'
-        }}
-      >
-        <div className="w-14 h-14 rounded-full bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] flex items-center justify-center text-3xl mb-3 shadow-inner">
-          {challenge.senderAvatarEmoji || '⚔️'}
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm animate-in fade-in duration-150">
+      <div className="card-3d w-full max-w-xs p-6 flex flex-col items-center text-center animate-in zoom-in-95 duration-200">
+        {/* Opponent Avatar Medallion */}
+        <div className="relative mb-3">
+          <div
+            className="w-20 h-20 rounded-3xl border-2 flex items-center justify-center text-4xl piece-pop"
+            style={{
+              backgroundColor: 'var(--bg-surface-elevated)',
+              borderColor: 'var(--accent-primary)',
+              boxShadow: '0 6px 0 var(--border-strong)'
+            }}
+          >
+            {challenge.senderAvatarEmoji || '⚔️'}
+          </div>
+          <div
+            className="absolute -bottom-1.5 -right-1.5 w-8 h-8 rounded-xl flex items-center justify-center text-white shadow-md"
+            style={{ backgroundColor: 'var(--accent-primary)' }}
+          >
+            <Swords className="w-4 h-4" strokeWidth={2.6} />
+          </div>
         </div>
 
-        <h3 className="font-display font-black text-xl tracking-wider" style={{ color: 'var(--text-main)' }}>
-          Arena Challenge!
+        <h3
+          className="font-display font-bold text-2xl tracking-tight leading-tight mt-1"
+          style={{ color: 'var(--text-main)' }}
+        >
+          Battle Invite!
         </h3>
 
-        <p className="text-xs mt-2 mb-5 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-          <strong className="text-[var(--text-main)] text-sm">{challenge.senderName}</strong>
-          <br />
-          <span className="font-mono font-bold text-[var(--accent-primary)] text-[11px]">
-            XO ARENA UID: {challenge.senderNumericUid || 1}
-          </span>
-          <br />
-          <span className="text-slate-400">has challenged you to a 1v1 battle!</span>
-        </p>
-
-        <div className="flex w-full gap-2">
-          <button
-            onClick={() => {
-              sound.playClick();
-              onAccept(challenge);
-            }}
-            className="flex-1 py-3 rounded-xl text-white font-bold text-xs shadow-md transition-transform active:scale-95 cursor-pointer"
-            style={{ backgroundColor: 'var(--success)' }}
+        <div className="mt-2 mb-5">
+          <p className="font-display font-bold text-lg leading-snug" style={{ color: 'var(--text-main)' }}>
+            {challenge.senderName}
+          </p>
+          <p
+            className="font-mono font-bold text-xs mt-0.5 tabular-nums"
+            style={{ color: 'var(--accent-primary)' }}
           >
-            Accept Match
-          </button>
+            UID #{challenge.senderNumericUid || 1}
+          </p>
+          <p className="text-xs font-medium mt-1.5" style={{ color: 'var(--text-muted)' }}>
+            wants to play a 1v1 match!
+          </p>
+        </div>
+
+        <div className="flex w-full gap-2.5">
           <button
+            type="button"
             onClick={() => {
               sound.playClick();
               onDecline(challenge);
             }}
-            className="flex-1 py-3 rounded-xl border text-xs font-bold transition-transform active:scale-95 cursor-pointer"
+            className="btn-3d-surface flex-1 py-3 text-sm font-bold"
+            style={{ color: 'var(--danger)' }}
+          >
+            <X className="w-4 h-4" strokeWidth={2.8} />
+            <span>Decline</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              sound.playClick();
+              onAccept(challenge);
+            }}
+            className="btn-3d flex-1 py-3 text-sm font-display font-bold"
             style={{
-              backgroundColor: 'var(--bg-surface-elevated)',
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--danger)'
+              background: 'linear-gradient(180deg, #22c55e, #16a34a)',
+              boxShadow: '0 5px 0 #15803d, 0 10px 20px -6px rgba(22,163,74,0.45)'
             }}
           >
-            Decline
+            <Check className="w-5 h-5" strokeWidth={2.8} />
+            <span>Accept</span>
           </button>
         </div>
       </div>

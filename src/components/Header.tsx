@@ -1,6 +1,7 @@
 import React from 'react';
-import { AppTheme } from '../types/game';
+import { AppTheme, TabScreen } from '../types/game';
 import { sound } from '../services/sound';
+import { Palette, Settings, Volume2, VolumeX } from 'lucide-react';
 
 interface HeaderProps {
   currentTheme: AppTheme;
@@ -9,6 +10,9 @@ interface HeaderProps {
   soundEnabled: boolean;
   onToggleSound: () => void;
   onOpenAuth: () => void;
+  onGoHome?: () => void;
+  onOpenSettings?: () => void;
+  activeTab?: TabScreen;
   isLoggedIn: boolean;
   userDisplayName?: string;
 }
@@ -17,98 +21,95 @@ export const Header: React.FC<HeaderProps> = ({
   onThemeCycle,
   soundEnabled,
   onToggleSound,
-  onOpenAuth,
-  isLoggedIn,
-  userDisplayName
+  onGoHome,
+  onOpenSettings,
+  activeTab
 }) => {
+  const isSettingsOpen = activeTab === 'settings';
+
   return (
     <header
-      className="sticky top-0 z-40 w-full border-b backdrop-blur-md px-3.5 sm:px-4 pb-2.5 sm:pb-3 flex items-center justify-between gap-2"
+      className="sticky top-0 z-40 w-full border-b-2 px-4 pb-2.5 flex items-center justify-between gap-3"
       style={{
         backgroundColor: 'var(--header-bg)',
         borderColor: 'var(--border-subtle)',
-        paddingTop: 'max(0.625rem, env(safe-area-inset-top))'
+        paddingTop: 'max(0.65rem, env(safe-area-inset-top))'
       }}
     >
-      <div className="flex items-center gap-2.5 min-w-0">
+      {/* Brand Lockup */}
+      <button
+        type="button"
+        onClick={() => {
+          sound.playClick();
+          onGoHome?.();
+        }}
+        className="flex items-center gap-2.5 min-w-0 cursor-pointer active:scale-95 transition-transform"
+      >
         <div
-          className="w-9 h-9 rounded-xl flex items-center justify-center font-bold text-lg text-white shadow-md overflow-hidden border border-[var(--border-subtle)] flex-shrink-0"
+          className="w-10 h-10 rounded-2xl p-[2px] flex-shrink-0 shadow-sm"
           style={{
-            boxShadow: 'var(--accent-glow)'
+            background: 'linear-gradient(135deg, var(--player-x), var(--player-o))'
           }}
         >
-          <img src="/icon.png" alt="XO Arena" className="w-full h-full object-cover" />
+          <img
+            src="/icon.png"
+            alt="XO Arena"
+            className="w-full h-full object-cover rounded-[13px]"
+          />
         </div>
-        <div className="min-w-0">
-          <h1
-            className="font-display font-extrabold text-lg sm:text-xl tracking-wider leading-none truncate"
-            style={{ color: 'var(--text-main)' }}
-          >
-            XO ARENA
-          </h1>
-          <p
-            className="text-[9px] sm:text-[10px] font-semibold tracking-wider uppercase truncate mt-0.5"
-            style={{ color: 'var(--text-muted)' }}
-          >
-            Competitive Gaming
-          </p>
-        </div>
-      </div>
+        <span
+          className="font-display font-bold text-xl tracking-wide leading-none whitespace-nowrap"
+          style={{ color: 'var(--text-main)' }}
+        >
+          XO ARENA
+        </span>
+      </button>
 
+      {/* Clean Game Utility Controls */}
       <div className="flex items-center gap-2 flex-shrink-0">
-        {/* Sound toggle */}
         <button
+          type="button"
           onClick={() => {
             sound.playClick();
             onToggleSound();
           }}
-          title={soundEnabled ? 'Mute Sound' : 'Enable Sound'}
-          className="w-9 h-9 rounded-xl border flex items-center justify-center text-sm transition-transform active:scale-90 cursor-pointer"
-          style={{
-            backgroundColor: 'var(--bg-surface-elevated)',
-            borderColor: 'var(--border-subtle)',
-            color: 'var(--text-main)'
-          }}
+          aria-label={soundEnabled ? 'Mute sound' : 'Enable sound'}
+          className="w-10 h-10 rounded-2xl btn-3d-surface flex items-center justify-center cursor-pointer"
+          style={{ color: soundEnabled ? 'var(--accent-primary)' : 'var(--text-muted)' }}
         >
-          {soundEnabled ? '🔊' : '🔇'}
+          {soundEnabled ? <Volume2 size={19} strokeWidth={2.5} /> : <VolumeX size={19} strokeWidth={2.5} />}
         </button>
 
-        {/* Theme quick cycle */}
         <button
+          type="button"
           onClick={() => {
             sound.playClick();
             onThemeCycle();
           }}
-          title="Cycle Theme"
-          className="w-9 h-9 rounded-xl border flex items-center justify-center text-sm transition-transform active:scale-90 cursor-pointer"
-          style={{
-            backgroundColor: 'var(--bg-surface-elevated)',
-            borderColor: 'var(--border-subtle)',
-            color: 'var(--text-main)'
-          }}
+          aria-label="Switch theme"
+          className="w-10 h-10 rounded-2xl btn-3d-surface flex items-center justify-center cursor-pointer"
+          style={{ color: 'var(--accent-primary)' }}
         >
-          🎨
+          <Palette size={19} strokeWidth={2.5} />
         </button>
 
-        {/* Account status / Login */}
         <button
+          type="button"
           onClick={() => {
             sound.playClick();
-            onOpenAuth();
+            onOpenSettings?.();
           }}
-          title={isLoggedIn ? 'Account details' : 'Sign In'}
-          className="h-9 px-2.5 rounded-xl border flex items-center gap-1.5 text-xs font-semibold transition-transform active:scale-95 cursor-pointer"
-          style={{
-            backgroundColor: 'var(--bg-surface-elevated)',
-            borderColor: 'var(--border-subtle)',
-            color: 'var(--text-main)'
-          }}
+          aria-label="Settings"
+          className={`w-10 h-10 rounded-2xl flex items-center justify-center cursor-pointer transition-all ${
+            isSettingsOpen ? 'btn-3d text-white' : 'btn-3d-surface'
+          }`}
+          style={
+            isSettingsOpen
+              ? { backgroundColor: 'var(--accent-primary)' }
+              : { color: 'var(--text-main)' }
+          }
         >
-          <span className={`w-2 h-2 rounded-full ${isLoggedIn ? 'bg-emerald-500 animate-pulse' : 'bg-amber-400'}`} />
-          <span className="hidden sm:inline max-w-[80px] truncate">
-            {isLoggedIn ? (userDisplayName || 'Account') : 'Sign In'}
-          </span>
-          <span className="text-xs">👤</span>
+          <Settings size={19} strokeWidth={2.5} />
         </button>
       </div>
     </header>

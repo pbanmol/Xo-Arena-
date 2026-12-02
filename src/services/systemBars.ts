@@ -23,18 +23,18 @@ declare global {
 export function getSystemBarPalette(theme: AppTheme, isDark: boolean): SystemBarPalette {
   if (theme === 'neon') {
     return {
-      statusBarColor: '#0f0724',
-      navBarColor: '#0f0724',
-      bgBase: '#090514',
+      statusBarColor: '#130b2d',
+      navBarColor: '#130b2d',
+      bgBase: '#0c071e',
       isDarkBars: true
     };
   }
 
   if (theme === 'black') {
     return {
-      statusBarColor: '#09090b',
-      navBarColor: '#09090b',
-      bgBase: '#050505',
+      statusBarColor: '#101016',
+      navBarColor: '#101016',
+      bgBase: '#09090d',
       isDarkBars: true
     };
   }
@@ -43,31 +43,31 @@ export function getSystemBarPalette(theme: AppTheme, isDark: boolean): SystemBar
     switch (theme) {
       case 'ocean':
         return {
-          statusBarColor: '#082032',
-          navBarColor: '#082032',
-          bgBase: '#061624',
+          statusBarColor: '#0a1f33',
+          navBarColor: '#0a1f33',
+          bgBase: '#071726',
           isDarkBars: true
         };
       case 'emerald':
         return {
-          statusBarColor: '#05231b',
-          navBarColor: '#05231b',
-          bgBase: '#041a14',
+          statusBarColor: '#08241a',
+          navBarColor: '#08241a',
+          bgBase: '#061b14',
           isDarkBars: true
         };
       case 'crimson':
         return {
-          statusBarColor: '#260914',
-          navBarColor: '#260914',
-          bgBase: '#1a060e',
+          statusBarColor: '#220d1a',
+          navBarColor: '#220d1a',
+          bgBase: '#180912',
           isDarkBars: true
         };
       case 'light':
       default:
         return {
-          statusBarColor: '#0f172a',
-          navBarColor: '#0f172a',
-          bgBase: '#0b0f19',
+          statusBarColor: '#11192b',
+          navBarColor: '#11192b',
+          bgBase: '#0d1321',
           isDarkBars: true
         };
     }
@@ -77,23 +77,23 @@ export function getSystemBarPalette(theme: AppTheme, isDark: boolean): SystemBar
   switch (theme) {
     case 'ocean':
       return {
-        statusBarColor: '#e0f2fe',
-        navBarColor: '#e0f2fe',
-        bgBase: '#f0f9ff',
+        statusBarColor: '#e4f4ff',
+        navBarColor: '#e4f4ff',
+        bgBase: '#eef8ff',
         isDarkBars: false
       };
     case 'emerald':
       return {
-        statusBarColor: '#dcfce7',
-        navBarColor: '#dcfce7',
-        bgBase: '#f0fdf4',
+        statusBarColor: '#e3fbef',
+        navBarColor: '#e3fbef',
+        bgBase: '#effdf5',
         isDarkBars: false
       };
     case 'crimson':
       return {
-        statusBarColor: '#ffe4e6',
-        navBarColor: '#ffe4e6',
-        bgBase: '#fff1f2',
+        statusBarColor: '#fff0f3',
+        navBarColor: '#fff0f3',
+        bgBase: '#fff7f8',
         isDarkBars: false
       };
     case 'light':
@@ -101,7 +101,7 @@ export function getSystemBarPalette(theme: AppTheme, isDark: boolean): SystemBar
       return {
         statusBarColor: '#ffffff',
         navBarColor: '#ffffff',
-        bgBase: '#f8fafc',
+        bgBase: '#f5f7ff',
         isDarkBars: false
       };
   }
