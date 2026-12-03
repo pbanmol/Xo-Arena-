@@ -2,19 +2,15 @@ package com.xoarena.game;
 
 import android.Manifest;
 import android.content.SharedPreferences;
-import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
-import androidx.annotation.NonNull;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
@@ -23,28 +19,16 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
-import com.google.android.gms.ads.AdError;
-import com.google.android.gms.ads.AdRequest;
-import com.google.android.gms.ads.FullScreenContentCallback;
-import com.google.android.gms.ads.LoadAdError;
-import com.google.android.gms.ads.MobileAds;
-import com.google.android.gms.ads.interstitial.InterstitialAd;
-import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback;
 
 public class MainActivity extends BridgeActivity {
     private static final int REQUEST_MEDIA_PERMISSION_CODE = 1001;
     private static final String PREFS_THEME = "xo_arena_system_bars";
-    private static final String ADMOB_LIVE_INTERSTITIAL_UNIT_ID = "ca-app-pub-9562301904514700/1493290779";
-    private static final String ADMOB_TEST_INTERSTITIAL_UNIT_ID = "ca-app-pub-3940256099942544/1033173712";
     private View rootContentView;
-    private InterstitialAd interstitialAd = null;
-    private boolean isInterstitialLoading = false;
-    private boolean pendingShowAfterLoad = false;
-    private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private Runnable pendingAdTimeoutRunnable = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // Register native AdMob Capacitor plugin BEFORE BridgeActivity loads the WebView (zero race condition)
+        registerPlugin(NativeAdsPlugin.class);
         super.onCreate(savedInstanceState);
 
         // Respect status bar, navigation bar, display cutout, and keyboard insets on Android 10-16+
@@ -70,8 +54,6 @@ public class MainActivity extends BridgeActivity {
                 Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
                 boolean imeVisible = windowInsets.isVisible(WindowInsetsCompat.Type.ime()) && ime.bottom > 0;
 
-                // Prevent double keyboard padding on OEMs (ColorOS/MIUI/OneUI) where the OS
-                // already shrinks the window height when the keyboard opens!
                 int screenHeight = view.getRootView() != null ? view.getRootView().getHeight() : 0;
                 int[] loc = new int[2];
                 view.getLocationOnScreen(loc);
@@ -80,8 +62,7 @@ public class MainActivity extends BridgeActivity {
 
                 int bottomPadding;
                 if (imeVisible) {
-                    int neededImePadding = Math.max(0, ime.bottom - alreadyShrunkByOs);
-                    bottomPadding = neededImePadding;
+                    bottomPadding = Math.max(0, ime.bottom - alreadyShrunkByOs);
                 } else {
                     bottomPadding = bars.bottom;
                 }
@@ -92,15 +73,11 @@ public class MainActivity extends BridgeActivity {
             });
         }
 
-        // Expose native Android system bar theme & Google AdMob bridges to WebView JavaScript
+        // Expose native Android system bar theme bridge to WebView JavaScript
         if (getBridge() != null && getBridge().getWebView() != null) {
             WebView webView = getBridge().getWebView();
             webView.addJavascriptInterface(new SystemBarThemeBridge(), "AndroidTheme");
-            webView.addJavascriptInterface(new AdMobBridge(), "AndroidAds");
         }
-
-        // Initialize Google Mobile Ads SDK and preload the interstitial ad
-        MobileAds.initialize(this, initializationStatus -> runOnUiThread(this::loadInterstitialAd));
 
         requestImageAccessPermission();
     }
@@ -154,7 +131,6 @@ public class MainActivity extends BridgeActivity {
             }
 
             if (rootContentView != null) {
-                // On Android 15+ edge-to-edge, content padding area displays rootContentView background
                 rootContentView.setBackgroundColor(statusColor);
                 WindowInsetsControllerCompat controller =
                     WindowCompat.getInsetsController(window, rootContentView);
@@ -177,127 +153,6 @@ public class MainActivity extends BridgeActivity {
             final boolean isDarkBars
         ) {
             runOnUiThread(() -> applySystemBarColors(statusHex, navHex, bgBaseHex, isDarkBars, true));
-        }
-    }
-
-    private void notifyWebViewAdClosed(final boolean shown) {
-        if (getBridge() == null || getBridge().getWebView() == null) return;
-        final WebView webView = getBridge().getWebView();
-        webView.post(() -> {
-            String js = "window.dispatchEvent(new CustomEvent('nativeAdClosed',{detail:{shown:"
-                + (shown ? "true" : "false") + "}}));";
-            webView.evaluateJavascript(js, null);
-        });
-    }
-
-    private void cancelPendingAdTimeout() {
-        if (pendingAdTimeoutRunnable != null) {
-            mainHandler.removeCallbacks(pendingAdTimeoutRunnable);
-            pendingAdTimeoutRunnable = null;
-        }
-    }
-
-    private String getActiveInterstitialUnitId() {
-        boolean isDebugBuild = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
-        return isDebugBuild ? ADMOB_TEST_INTERSTITIAL_UNIT_ID : ADMOB_LIVE_INTERSTITIAL_UNIT_ID;
-    }
-
-    private void loadInterstitialAd() {
-        if (isInterstitialLoading || interstitialAd != null) {
-            return;
-        }
-        isInterstitialLoading = true;
-        AdRequest adRequest = new AdRequest.Builder().build();
-        InterstitialAd.load(
-            this,
-            getActiveInterstitialUnitId(),
-            adRequest,
-            new InterstitialAdLoadCallback() {
-                @Override
-                public void onAdLoaded(@NonNull InterstitialAd loadedAd) {
-                    isInterstitialLoading = false;
-                    interstitialAd = loadedAd;
-                    if (pendingShowAfterLoad) {
-                        pendingShowAfterLoad = false;
-                        cancelPendingAdTimeout();
-                        presentLoadedInterstitial();
-                    }
-                }
-
-                @Override
-                public void onAdFailedToLoad(@NonNull LoadAdError loadAdError) {
-                    isInterstitialLoading = false;
-                    interstitialAd = null;
-                    if (pendingShowAfterLoad) {
-                        pendingShowAfterLoad = false;
-                        cancelPendingAdTimeout();
-                        notifyWebViewAdClosed(false);
-                    }
-                }
-            }
-        );
-    }
-
-    private void presentLoadedInterstitial() {
-        if (interstitialAd == null) {
-            notifyWebViewAdClosed(false);
-            loadInterstitialAd();
-            return;
-        }
-        final InterstitialAd adToShow = interstitialAd;
-        interstitialAd = null;
-        adToShow.setFullScreenContentCallback(new FullScreenContentCallback() {
-            @Override
-            public void onAdDismissedFullScreenContent() {
-                loadInterstitialAd();
-                notifyWebViewAdClosed(true);
-            }
-
-            @Override
-            public void onAdFailedToShowFullScreenContent(@NonNull AdError adError) {
-                loadInterstitialAd();
-                notifyWebViewAdClosed(false);
-            }
-        });
-        adToShow.show(MainActivity.this);
-    }
-
-    private class AdMobBridge {
-        @JavascriptInterface
-        public boolean isAvailable() {
-            return true;
-        }
-
-        @JavascriptInterface
-        public boolean isInterstitialReady() {
-            return interstitialAd != null;
-        }
-
-        @JavascriptInterface
-        public void preloadInterstitial() {
-            runOnUiThread(MainActivity.this::loadInterstitialAd);
-        }
-
-        @JavascriptInterface
-        public void showInterstitial() {
-            runOnUiThread(() -> {
-                if (interstitialAd != null) {
-                    pendingShowAfterLoad = false;
-                    cancelPendingAdTimeout();
-                    presentLoadedInterstitial();
-                } else {
-                    pendingShowAfterLoad = true;
-                    cancelPendingAdTimeout();
-                    pendingAdTimeoutRunnable = () -> {
-                        if (pendingShowAfterLoad) {
-                            pendingShowAfterLoad = false;
-                            notifyWebViewAdClosed(false);
-                        }
-                    };
-                    mainHandler.postDelayed(pendingAdTimeoutRunnable, 2500);
-                    loadInterstitialAd();
-                }
-            });
         }
     }
 

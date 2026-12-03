@@ -24,9 +24,10 @@ export const ResultModal: React.FC<ResultModalProps> = ({
     if (isOpen && outcome === 'win') {
       try {
         confetti({
-          particleCount: 100,
-          spread: 80,
-          origin: { y: 0.6 }
+          particleCount: 50,
+          spread: 70,
+          origin: { y: 0.6 },
+          disableForReducedMotion: true
         });
       } catch {
         // ignore
@@ -56,7 +57,7 @@ export const ResultModal: React.FC<ResultModalProps> = ({
       };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-150">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 animate-in fade-in duration-150">
       <div className="card-3d w-full max-w-xs p-6 flex flex-col items-center text-center relative animate-in zoom-in-95 duration-200">
         <button
           type="button"
