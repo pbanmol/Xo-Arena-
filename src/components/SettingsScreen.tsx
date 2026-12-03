@@ -1,7 +1,7 @@
 import React from 'react';
 import { AppTheme } from '../types/game';
 import { sound } from '../services/sound';
-import { Check, LogOut, Mail, Moon, Palette, RotateCcw, Smartphone, Volume2 } from 'lucide-react';
+import { Check, LogOut, Mail, Moon, Palette, RotateCcw, Smartphone, Sun, Volume2 } from 'lucide-react';
 
 interface SettingsScreenProps {
   currentTheme: AppTheme;
@@ -23,14 +23,15 @@ const THEME_OPTIONS: {
   name: string;
   swatchA: string;
   swatchB: string;
-  bgPreview: string;
+  lightBg: string;
+  darkBg: string;
 }[] = [
-  { id: 'crimson', name: 'Arcade Berry', swatchA: '#ff3b5c', swatchB: '#2563eb', bgPreview: '#fff0f3' },
-  { id: 'ocean', name: 'Sky Kingdom', swatchA: '#0ea5e9', swatchB: '#ff6b35', bgPreview: '#e4f4ff' },
-  { id: 'emerald', name: 'Jungle Quest', swatchA: '#10b981', swatchB: '#f97316', bgPreview: '#e3fbef' },
-  { id: 'light', name: 'Playroom', swatchA: '#4f46e5', swatchB: '#ff3b5c', bgPreview: '#f5f7ff' },
-  { id: 'neon', name: 'Cyber Arcade', swatchA: '#a855f7', swatchB: '#22d3ee', bgPreview: '#130b2d' },
-  { id: 'black', name: 'Obsidian Pro', swatchA: '#f59e0b', swatchB: '#fb7185', bgPreview: '#101016' }
+  { id: 'crimson', name: 'Ruby Rose', swatchA: '#e11d48', swatchB: '#2563eb', lightBg: '#fff0f4', darkBg: '#24111b' },
+  { id: 'ocean', name: 'Sapphire Sky', swatchA: '#0284c7', swatchB: '#f97316', lightBg: '#eaf5ff', darkBg: '#0f253d' },
+  { id: 'emerald', name: 'Emerald Mint', swatchA: '#059669', swatchB: '#ea580c', lightBg: '#e7faf0', darkBg: '#0d2a20' },
+  { id: 'light', name: 'Royal Indigo', swatchA: '#4f46e5', swatchB: '#e11d48', lightBg: '#f5f7fc', darkBg: '#161e34' },
+  { id: 'neon', name: 'Amethyst', swatchA: '#7c3aed', swatchB: '#0891b2', lightBg: '#f3edff', darkBg: '#1c123a' },
+  { id: 'black', name: 'Carbon Gold', swatchA: '#d97706', swatchB: '#e11d48', lightBg: '#f6f2ea', darkBg: '#16161f' }
 ];
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({
@@ -47,22 +48,69 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   isLoggedIn,
   isGuest
 }) => {
-  const isAlwaysDarkTheme = currentTheme === 'neon' || currentTheme === 'black';
-
   return (
     <div className="flex flex-col gap-4 animate-in fade-in duration-200">
-      {/* Visual Theme Swatch Grid */}
-      <div className="card-3d rounded-[26px] p-4.5 flex flex-col gap-3.5">
-        <div className="flex items-center gap-2">
-          <Palette size={20} strokeWidth={2.5} style={{ color: 'var(--accent-primary)' }} />
-          <h3 className="font-display font-bold text-lg" style={{ color: 'var(--text-main)' }}>
-            Game Themes
-          </h3>
+      {/* Appearance: Light / Dark Mode Instant Switcher + 6 Pro Themes */}
+      <div className="card-3d rounded-[26px] p-4.5 flex flex-col gap-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Palette size={20} strokeWidth={2.5} style={{ color: 'var(--accent-primary)' }} />
+            <h3 className="font-display font-bold text-lg" style={{ color: 'var(--text-main)' }}>
+              Themes
+            </h3>
+          </div>
+
+          {/* Crisp Light / Dark Segmented Toggle (Works on ALL 6 Themes!) */}
+          <div
+            className="flex items-center p-1 rounded-xl border-2 gap-1"
+            style={{
+              backgroundColor: 'var(--bg-surface-elevated)',
+              borderColor: 'var(--border-subtle)'
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                sound.playClick();
+                onToggleDark(false);
+              }}
+              className={`px-2.5 h-8 rounded-lg text-xs font-display font-bold flex items-center gap-1 cursor-pointer transition-all ${
+                !isDark ? 'text-white shadow-sm' : ''
+              }`}
+              style={
+                !isDark
+                  ? { backgroundColor: 'var(--accent-primary)' }
+                  : { color: 'var(--text-muted)' }
+              }
+            >
+              <Sun size={14} strokeWidth={2.5} />
+              <span>Light</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                sound.playClick();
+                onToggleDark(true);
+              }}
+              className={`px-2.5 h-8 rounded-lg text-xs font-display font-bold flex items-center gap-1 cursor-pointer transition-all ${
+                isDark ? 'text-white shadow-sm' : ''
+              }`}
+              style={
+                isDark
+                  ? { backgroundColor: 'var(--accent-primary)' }
+                  : { color: 'var(--text-muted)' }
+              }
+            >
+              <Moon size={14} strokeWidth={2.5} />
+              <span>Dark</span>
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5">
           {THEME_OPTIONS.map((t) => {
             const active = currentTheme === t.id;
+            const previewBg = isDark ? t.darkBg : t.lightBg;
             return (
               <button
                 key={t.id}
@@ -71,9 +119,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   sound.playClick();
                   onThemeChange(t.id);
                 }}
-                className={`p-3 rounded-2xl border-2 flex items-center justify-between gap-2 text-left transition-all cursor-pointer active:scale-95 ${
-                  active ? 'shadow-sm' : ''
-                }`}
+                className="p-3 rounded-2xl border-2 flex items-center justify-between gap-2 text-left transition-all cursor-pointer active:scale-95"
                 style={{
                   backgroundColor: 'var(--bg-surface-elevated)',
                   borderColor: active ? 'var(--accent-primary)' : 'var(--border-subtle)'
@@ -82,7 +128,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div
                     className="w-9 h-9 rounded-xl border flex items-center justify-center gap-0.5 flex-shrink-0"
-                    style={{ backgroundColor: t.bgPreview, borderColor: 'rgba(128,128,128,0.25)' }}
+                    style={{ backgroundColor: previewBg, borderColor: 'rgba(128,128,128,0.28)' }}
                   >
                     <span className="w-3 h-3 rounded-full" style={{ backgroundColor: t.swatchA }} />
                     <span className="w-3 h-3 rounded-full" style={{ backgroundColor: t.swatchB }} />
@@ -105,43 +151,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         </div>
       </div>
 
-      {/* Sound, Dark Mode & Haptics */}
+      {/* Sound & Vibration Controls */}
       <div className="card-3d rounded-[26px] p-4.5 flex flex-col gap-3">
-        {/* Dark Mode Toggle */}
-        <div className="flex items-center justify-between py-1">
-          <div className="flex items-center gap-3">
-            <div
-              className="w-10 h-10 rounded-xl flex items-center justify-center"
-              style={{ backgroundColor: 'var(--bg-surface-elevated)', color: 'var(--accent-primary)' }}
-            >
-              <Moon size={19} strokeWidth={2.5} />
-            </div>
-            <div>
-              <div className="font-display font-bold text-sm" style={{ color: 'var(--text-main)' }}>
-                Dark Mode
-              </div>
-              <div className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                {isAlwaysDarkTheme ? 'Built into this theme' : 'Night-friendly colors'}
-              </div>
-            </div>
-          </div>
-          <label className="relative inline-flex items-center cursor-pointer">
-            <input
-              type="checkbox"
-              checked={isAlwaysDarkTheme ? true : isDark}
-              disabled={isAlwaysDarkTheme}
-              onChange={(e) => {
-                sound.playClick();
-                onToggleDark(e.target.checked);
-              }}
-              className="sr-only peer"
-            />
-            <div className="w-12 h-7 bg-slate-300 dark:bg-slate-700 rounded-full peer peer-checked:after:translate-x-5 after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-white after:rounded-full after:h-[22px] after:w-[22px] after:transition-all peer-checked:bg-[var(--accent-primary)] peer-disabled:opacity-60" />
-          </label>
-        </div>
-
-        <div className="h-px" style={{ backgroundColor: 'var(--border-subtle)' }} />
-
         {/* Sound FX */}
         <div className="flex items-center justify-between py-1">
           <div className="flex items-center gap-3">
@@ -156,7 +167,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 Sound Effects
               </div>
               <div className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                Game pops & victory music
+                Moves, victory & defeat audio
               </div>
             </div>
           </div>
@@ -190,7 +201,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 Vibration
               </div>
               <div className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                Tap feedback on moves
+                Tactile moves & defeat buzz
               </div>
             </div>
           </div>
@@ -214,7 +225,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         <a
           href="mailto:anmolpreetsingh47902@gmail.com?subject=XO%20Arena%20Support%20%2F%20Feedback&body=Hi%20PBX,%0A%0AI%20am%20reaching%20out%20regarding%20XO%20Arena..."
           onClick={() => sound.playClick()}
-          className="w-full h-11 rounded-2xl btn-3d text-white font-display font-bold text-sm flex items-center justify-center gap-2 cursor-pointer no-underline"
+          className="w-full h-11 rounded-2xl btn-3d text-white font-display font-bold text-sm no-underline flex items-center justify-center gap-2"
           style={{ backgroundColor: 'var(--accent-primary)' }}
         >
           <Mail size={17} strokeWidth={2.5} />
@@ -228,7 +239,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               sound.playClick();
               onSignOut();
             }}
-            className="w-full h-11 rounded-2xl btn-3d-surface font-display font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full h-11 rounded-2xl btn-3d-surface font-display font-bold text-sm flex items-center justify-center gap-2"
             style={{ color: isGuest ? '#f59e0b' : 'var(--text-main)' }}
           >
             <LogOut size={17} strokeWidth={2.5} />

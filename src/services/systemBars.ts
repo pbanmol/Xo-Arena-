@@ -21,79 +21,89 @@ declare global {
 }
 
 export function getSystemBarPalette(theme: AppTheme, isDark: boolean): SystemBarPalette {
-  if (theme === 'neon') {
-    return {
-      statusBarColor: '#130b2d',
-      navBarColor: '#130b2d',
-      bgBase: '#0c071e',
-      isDarkBars: true
-    };
-  }
-
-  if (theme === 'black') {
-    return {
-      statusBarColor: '#101016',
-      navBarColor: '#101016',
-      bgBase: '#09090d',
-      isDarkBars: true
-    };
-  }
-
   if (isDark) {
     switch (theme) {
       case 'ocean':
         return {
-          statusBarColor: '#0a1f33',
-          navBarColor: '#0a1f33',
-          bgBase: '#071726',
+          statusBarColor: '#0a1d30',
+          navBarColor: '#0a1d30',
+          bgBase: '#071524',
           isDarkBars: true
         };
       case 'emerald':
         return {
-          statusBarColor: '#08241a',
-          navBarColor: '#08241a',
-          bgBase: '#061b14',
+          statusBarColor: '#082018',
+          navBarColor: '#082018',
+          bgBase: '#061812',
           isDarkBars: true
         };
       case 'crimson':
         return {
-          statusBarColor: '#220d1a',
-          navBarColor: '#220d1a',
-          bgBase: '#180912',
+          statusBarColor: '#1f0d16',
+          navBarColor: '#1f0d16',
+          bgBase: '#160a10',
+          isDarkBars: true
+        };
+      case 'neon':
+        return {
+          statusBarColor: '#150d2e',
+          navBarColor: '#150d2e',
+          bgBase: '#100a21',
+          isDarkBars: true
+        };
+      case 'black':
+        return {
+          statusBarColor: '#111118',
+          navBarColor: '#111118',
+          bgBase: '#0a0a0e',
           isDarkBars: true
         };
       case 'light':
       default:
         return {
-          statusBarColor: '#11192b',
-          navBarColor: '#11192b',
-          bgBase: '#0d1321',
+          statusBarColor: '#11182b',
+          navBarColor: '#11182b',
+          bgBase: '#0d1220',
           isDarkBars: true
         };
     }
   }
 
-  // Light themes
+  // Light Mode palettes for ALL 6 themes
   switch (theme) {
     case 'ocean':
       return {
-        statusBarColor: '#e4f4ff',
-        navBarColor: '#e4f4ff',
-        bgBase: '#eef8ff',
+        statusBarColor: '#eaf5ff',
+        navBarColor: '#eaf5ff',
+        bgBase: '#f2f8ff',
         isDarkBars: false
       };
     case 'emerald':
       return {
-        statusBarColor: '#e3fbef',
-        navBarColor: '#e3fbef',
-        bgBase: '#effdf5',
+        statusBarColor: '#e7faf0',
+        navBarColor: '#e7faf0',
+        bgBase: '#f1fcf6',
         isDarkBars: false
       };
     case 'crimson':
       return {
-        statusBarColor: '#fff0f3',
-        navBarColor: '#fff0f3',
+        statusBarColor: '#fff0f4',
+        navBarColor: '#fff0f4',
         bgBase: '#fff7f8',
+        isDarkBars: false
+      };
+    case 'neon':
+      return {
+        statusBarColor: '#f3edff',
+        navBarColor: '#f3edff',
+        bgBase: '#f9f6ff',
+        isDarkBars: false
+      };
+    case 'black':
+      return {
+        statusBarColor: '#f6f2ea',
+        navBarColor: '#f6f2ea',
+        bgBase: '#faf8f4',
         isDarkBars: false
       };
     case 'light':
@@ -101,7 +111,7 @@ export function getSystemBarPalette(theme: AppTheme, isDark: boolean): SystemBar
       return {
         statusBarColor: '#ffffff',
         navBarColor: '#ffffff',
-        bgBase: '#f5f7ff',
+        bgBase: '#f5f7fc',
         isDarkBars: false
       };
   }
@@ -131,8 +141,6 @@ export function applySystemBarsTheme(theme: AppTheme, isDark: boolean) {
   if (typeof document === 'undefined') return;
   const fallbackPalette = getSystemBarPalette(theme, isDark);
 
-  // Read live computed CSS custom properties so Status Bar & Navigation Bar
-  // ALWAYS match the exact rendered Header (--header-bg) and BottomNav (--nav-bg) pixel-for-pixel!
   let statusBarColor = fallbackPalette.statusBarColor;
   let navBarColor = fallbackPalette.navBarColor;
   let bgBase = fallbackPalette.bgBase;
@@ -148,7 +156,6 @@ export function applySystemBarsTheme(theme: AppTheme, isDark: boolean) {
 
   const isDarkBars = fallbackPalette.isDarkBars;
 
-  // 1. Update HTML/Safari theme-color meta tag (iPhone Safari + Android Chrome)
   let themeColorMeta = document.querySelector('meta[name="theme-color"]');
   if (!themeColorMeta) {
     themeColorMeta = document.createElement('meta');
@@ -157,7 +164,6 @@ export function applySystemBarsTheme(theme: AppTheme, isDark: boolean) {
   }
   themeColorMeta.setAttribute('content', statusBarColor);
 
-  // 2. Update iOS Web App status bar style
   let appleStatusMeta = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
   if (!appleStatusMeta) {
     appleStatusMeta = document.createElement('meta');
@@ -166,14 +172,12 @@ export function applySystemBarsTheme(theme: AppTheme, isDark: boolean) {
   }
   appleStatusMeta.setAttribute('content', isDarkBars ? 'black-translucent' : 'default');
 
-  // 3. Sync root colorScheme & background so iOS overscroll & safe areas match theme
   document.documentElement.style.colorScheme = isDarkBars ? 'dark' : 'light';
   document.documentElement.style.backgroundColor = statusBarColor;
   if (document.body) {
     document.body.style.backgroundColor = bgBase;
   }
 
-  // 4. Sync native Android Status Bar + Navigation Bar + Icon Contrast via WebView bridge
   const pushToNative = () => {
     try {
       if (typeof window !== 'undefined' && window.AndroidTheme?.setSystemBars) {
@@ -190,7 +194,6 @@ export function applySystemBarsTheme(theme: AppTheme, isDark: boolean) {
   };
 
   pushToNative();
-  // Also push on next animation frame in case styles finish settling on initial mount
   if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
     window.requestAnimationFrame(pushToNative);
   }

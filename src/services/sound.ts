@@ -209,13 +209,18 @@ class SoundEngine {
     });
   }
 
-  /** Expressive defeat sting when losing a match */
+  /** Expressive defeat sting with punchy double-vibration buzz pulses when losing a match */
   public playLoss() {
     this.withReadyContext((ctx, out) => {
-      this.scheduleNote(ctx, out, 440, 415.3, 'triangle', 0.16, 0.62, 0);
-      this.scheduleNote(ctx, out, 392, 369.99, 'triangle', 0.17, 0.6, 0.14);
-      this.scheduleNote(ctx, out, 349.23, 311.13, 'triangle', 0.2, 0.58, 0.28);
-      this.scheduleNote(ctx, out, 293.66, 220, 'sawtooth', 0.32, 0.32, 0.43);
+      // Double-vibration low tactile buzz pulses (pulse 1 at 0ms, pulse 2 at 220ms)
+      this.scheduleNote(ctx, out, 135, 92, 'sawtooth', 0.13, 0.52, 0);
+      this.scheduleNote(ctx, out, 115, 78, 'triangle', 0.13, 0.65, 0);
+      this.scheduleNote(ctx, out, 125, 72, 'sawtooth', 0.18, 0.56, 0.22);
+      this.scheduleNote(ctx, out, 102, 62, 'triangle', 0.2, 0.7, 0.22);
+
+      // Dramatic descending arcade defeat notes
+      this.scheduleNote(ctx, out, 392, 349.23, 'triangle', 0.16, 0.55, 0.04);
+      this.scheduleNote(ctx, out, 311.13, 246.94, 'triangle', 0.28, 0.52, 0.24);
     });
   }
 

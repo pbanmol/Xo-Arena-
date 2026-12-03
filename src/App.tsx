@@ -16,11 +16,11 @@ import { storage, calculateLevelInfo } from './services/storage';
 import { sound } from './services/sound';
 import { haptics } from './services/haptics';
 import { applySystemBarsTheme } from './services/systemBars';
+import { admobService } from './services/admob';
 import { checkWinner, getAIMove } from './services/ai';
 import {
   getCommunityChatReply,
   getCommunityPlayerSkill,
-  getCommunityResultReaction,
   getDynamicCommunityOnlinePlayers,
   getDynamicCommunityProfiles,
   getRealisticChatTimings,
@@ -213,6 +213,39 @@ export default function App() {
     confirmLabel: string;
     onConfirm: () => void;
   } | null>(null);
+
+  const adInFlightRef = useRef<boolean>(false);
+
+  // Preload native Android AdMob interstitial early on app startup
+  useEffect(() => {
+    admobService.preloadNativeInterstitial();
+  }, []);
+
+  /**
+   * Enforces the 5-online-match interstitial rule:
+   * - Offline matches (VS Bot / Local 2P) NEVER increment or trigger this gate.
+   * - Every completed online match (real players AND online community players) increments the counter.
+   * - Once 5 online matches have been completed, the very next online match action shows a real Google Interstitial Ad
+   *   (Google Mobile Ads SDK Test Ad in Debug APK / Live Ad in Release APK; Google H5 Ad Placement API Test Ad on Web).
+   */
+  const runWithOnlineAdGate = (onProceed: () => void) => {
+    if (!admobService.isOnlineAdDue()) {
+      onProceed();
+      return;
+    }
+
+    if (adInFlightRef.current) return;
+    adInFlightRef.current = true;
+    setResultModal((prev) => (prev.isOpen ? { isOpen: false, outcome: null, earnedXP: 0 } : prev));
+
+    admobService.showInterstitialAd().then((shown) => {
+      adInFlightRef.current = false;
+      if (shown) {
+        admobService.resetOnlineAdCounter();
+      }
+      onProceed();
+    });
+  };
 
   // Helper: Toast
   const addToast = (message: string, type: 'info' | 'success' | 'error' = 'info') => {
@@ -731,41 +764,6 @@ export default function App() {
     setOpponentTypingName(null);
   };
 
-  const scheduleCommunityPostMatchReaction = (res: 'win' | 'loss' | 'draw', opp: { uid: string; name: string }) => {
-    // Only send a post-match GG reaction if the player actually chatted during this match!
-    const mySenderUid = currentUser?.uid || profileRef.current.uid || 'me';
-    const playerHasChatted = chatMessagesRef.current.some((m) => m.senderUid === mySenderUid);
-    if (!playerHasChatted) return;
-
-    cancelPendingCommunityChat();
-    const recentBotTexts = chatMessagesRef.current
-      .filter((m) => m.senderUid === opp.uid)
-      .map((m) => m.text);
-    const replyText = getCommunityResultReaction(res, opp.uid, opp.name, recentBotTexts);
-    const { readDelayMs, typingDurationMs } = getRealisticChatTimings(replyText);
-
-    communityTypingTimerRef.current = setTimeout(() => {
-      communityTypingTimerRef.current = null;
-      setOpponentTypingName(opp.name);
-
-      communityChatTimerRef.current = setTimeout(() => {
-        communityChatTimerRef.current = null;
-        setOpponentTypingName(null);
-        sound.playClick();
-        setChatMessages((prev) => [
-          ...prev,
-          {
-            id: 'sim_msg_' + Date.now().toString(36),
-            senderUid: opp.uid,
-            senderName: opp.name,
-            text: replyText,
-            timestamp: Date.now()
-          }
-        ]);
-      }, typingDurationMs);
-    }, readDelayMs);
-  };
-
   const startComputerMatch = () => {
     cancelPendingAIMove();
     cancelPendingCommunityChat();
@@ -871,9 +869,6 @@ export default function App() {
           outcome.winner,
           activeCommunityOpponent ? 'Online Challenge' : `AI (${aiDifficulty})`
         );
-        if (activeCommunityOpponent) {
-          scheduleCommunityPostMatchReaction(res, activeCommunityOpponent);
-        }
       } else {
         // Local 2-Player
         handleMatchEnded(
@@ -920,9 +915,6 @@ export default function App() {
         outcome.winner,
         activeCommunityOpponent ? 'Online Challenge' : `AI (${aiDifficulty})`
       );
-      if (activeCommunityOpponent) {
-        scheduleCommunityPostMatchReaction(res, activeCommunityOpponent);
-      }
     } else {
       setCurrentTurn('X');
     }
@@ -993,6 +985,15 @@ export default function App() {
     storage.saveProfile(updatedProf);
     if (currentUser && !currentUser.isAnonymous) {
       syncUserProfile(updatedProf);
+    }
+
+    // Count every completed online match (both real players & online community opponents) for 5-match AdMob rule
+    const isOnlineBattle =
+      gameMode === 'online' ||
+      Boolean(activeCommunityOpponent) ||
+      modeDescription.toLowerCase().includes('online');
+    if (isOnlineBattle) {
+      admobService.recordOnlineMatchCompleted();
     }
 
     // Add match record to history
@@ -1084,20 +1085,29 @@ export default function App() {
   };
 
   const handleRestartGame = () => {
-    if (gameMode === 'online' && activeOnlineMatchId && currentUser) {
-      requestMatchRestart(activeOnlineMatchId, currentUser.uid);
-      setRestartRequestedByMe(true);
-      addToast('Restart requested. Waiting for opponent...');
+    const executeRestart = () => {
+      if (gameMode === 'online' && activeOnlineMatchId && currentUser) {
+        requestMatchRestart(activeOnlineMatchId, currentUser.uid);
+        setRestartRequestedByMe(true);
+        addToast('Restart requested. Waiting for opponent...');
+        return;
+      }
+
+      cancelPendingAIMove();
+      setBoard(Array(9).fill(null));
+      setCurrentTurn('X');
+      setWinningLine([]);
+      setIsGameOver(false);
+      setMoveHistory([]);
+      setResultModal({ isOpen: false, outcome: null, earnedXP: 0 });
+    };
+
+    if (gameMode === 'online' || Boolean(activeCommunityOpponent)) {
+      runWithOnlineAdGate(executeRestart);
       return;
     }
 
-    cancelPendingAIMove();
-    setBoard(Array(9).fill(null));
-    setCurrentTurn('X');
-    setWinningLine([]);
-    setIsGameOver(false);
-    setMoveHistory([]);
-    setResultModal({ isOpen: false, outcome: null, earnedXP: 0 });
+    executeRestart();
   };
 
   const clearOutgoingChallenge = useCallback((cancelRemote: boolean = false) => {
@@ -1181,7 +1191,7 @@ export default function App() {
   // ONLINE MULTIPLAYER ACTIONS
   // ==========================================
 
-  const handleStartMatchmaking = async () => {
+  const startMatchmakingFlow = async () => {
     if (isMatchmaking) return;
 
     // Cancel any other pending invite/room before entering Quick Match queue
@@ -1243,6 +1253,13 @@ export default function App() {
     }
   };
 
+  const handleStartMatchmaking = () => {
+    if (isMatchmaking) return;
+    runWithOnlineAdGate(() => {
+      void startMatchmakingFlow();
+    });
+  };
+
   const handleCancelMatchmaking = () => {
     // 0ms INSTANT synchronous UI cancel (never hangs waiting for Firestore network cleanup!)
     if (matchmakingAbortRef.current) {
@@ -1266,7 +1283,7 @@ export default function App() {
     }
   };
 
-  const handleCreatePrivateRoom = async () => {
+  const startCreatePrivateRoomFlow = async () => {
     try {
       clearPendingPrivateRoom(true);
       clearOutgoingChallenge(true);
@@ -1296,7 +1313,13 @@ export default function App() {
     }
   };
 
-  const handleJoinPrivateRoom = async (code: string) => {
+  const handleCreatePrivateRoom = () => {
+    runWithOnlineAdGate(() => {
+      void startCreatePrivateRoomFlow();
+    });
+  };
+
+  const startJoinPrivateRoomFlow = async (code: string) => {
     try {
       clearPendingPrivateRoom(true);
       clearOutgoingChallenge(true);
@@ -1310,12 +1333,18 @@ export default function App() {
     }
   };
 
-  const handleSendChallenge = async (targetUid: string, targetName: string) => {
+  const handleJoinPrivateRoom = (code: string) => {
+    runWithOnlineAdGate(() => {
+      void startJoinPrivateRoomFlow(code);
+    });
+  };
+
+  const startSendChallengeFlow = async (targetUid: string, targetName: string) => {
     try {
       clearOutgoingChallenge(true);
       clearPendingPrivateRoom(true);
       if (isMatchmaking) {
-        await handleCancelMatchmaking();
+        handleCancelMatchmaking();
       }
 
       sound.playChallengeSent();
@@ -1385,12 +1414,18 @@ export default function App() {
     }
   };
 
-  const handleAcceptChallenge = async (challenge: DirectChallenge) => {
+  const handleSendChallenge = (targetUid: string, targetName: string) => {
+    runWithOnlineAdGate(() => {
+      void startSendChallengeFlow(targetUid, targetName);
+    });
+  };
+
+  const startAcceptChallengeFlow = async (challenge: DirectChallenge) => {
     try {
       clearOutgoingChallenge(true);
       clearPendingPrivateRoom(true);
       if (isMatchmaking) {
-        await handleCancelMatchmaking();
+        handleCancelMatchmaking();
       }
 
       const matchId = await acceptChallenge(challenge, profileRef.current);
@@ -1403,6 +1438,12 @@ export default function App() {
       setIncomingChallenge(null);
       addToast(`Error: ${err.message}`, 'error');
     }
+  };
+
+  const handleAcceptChallenge = (challenge: DirectChallenge) => {
+    runWithOnlineAdGate(() => {
+      void startAcceptChallengeFlow(challenge);
+    });
   };
 
   const handleDeclineChallenge = async (_challenge: DirectChallenge) => {

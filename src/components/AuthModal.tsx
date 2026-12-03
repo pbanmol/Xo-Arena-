@@ -199,7 +199,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
           {/* 3D Segmented Switcher */}
           <div
-            className="w-full grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl border-2 mb-5"
+            className="w-full grid grid-cols-2 gap-2 p-1.5 rounded-2xl border-2 mb-5"
             style={{
               backgroundColor: 'var(--bg-surface-elevated)',
               borderColor: 'var(--border-subtle)'
@@ -212,7 +212,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 setTab('signin');
                 setErrorMsg('');
               }}
-              className={`min-h-[42px] rounded-xl text-sm font-display font-bold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+              className={`h-11 rounded-xl text-sm font-display font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
                 tab === 'signin' ? 'text-white' : ''
               }`}
               style={
@@ -224,8 +224,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   : { color: 'var(--text-muted)' }
               }
             >
-              <LogIn className="w-4 h-4" strokeWidth={2.6} />
-              <span>Sign In</span>
+              <LogIn className="w-4 h-4 flex-shrink-0" strokeWidth={2.6} />
+              <span className="whitespace-nowrap">Sign In</span>
             </button>
             <button
               type="button"
@@ -234,7 +234,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 setTab('register');
                 setErrorMsg('');
               }}
-              className={`min-h-[42px] rounded-xl text-sm font-display font-bold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+              className={`h-11 rounded-xl text-sm font-display font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
                 tab === 'register' ? 'text-white' : ''
               }`}
               style={
@@ -246,8 +246,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   : { color: 'var(--text-muted)' }
               }
             >
-              <UserPlus className="w-4 h-4" strokeWidth={2.6} />
-              <span>Register</span>
+              <UserPlus className="w-4 h-4 flex-shrink-0" strokeWidth={2.6} />
+              <span className="whitespace-nowrap">Register</span>
             </button>
           </div>
 

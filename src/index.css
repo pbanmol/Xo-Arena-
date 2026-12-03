@@ -1,5 +1,5 @@
 @import "tailwindcss";
-@custom-variant dark (&:where([data-dark="true"], [data-dark="true"] *, [data-theme="neon"], [data-theme="neon"] *, [data-theme="black"], [data-theme="black"] *));
+@custom-variant dark (&:where([data-dark="true"], [data-dark="true"] *));
 
 @layer base {
   :root {
@@ -10,252 +10,344 @@
     --radius-md: 18px;
     --radius-lg: 26px;
 
-    /* PLAYROOM CLASSIC (LIGHT) */
-    --bg-base: #f5f7ff;
+    /* 1. ROYAL INDIGO (LIGHT) */
+    --bg-base: #f5f7fc;
     --bg-surface: #ffffff;
-    --bg-surface-elevated: #eef2ff;
+    --bg-surface-elevated: #eceffd;
     --bg-card: #ffffff;
-    --border-subtle: #dbe3f8;
+    --border-subtle: #d8dff5;
     --border-accent: #4f46e5;
-    --text-main: #111827;
-    --text-muted: #5b667a;
+    --text-main: #0f172a;
+    --text-muted: #586580;
     --accent-primary: #4f46e5;
     --accent-primary-dark: #3730a3;
-    --accent-secondary: #06b6d4;
+    --accent-secondary: #0ea5e9;
+    --accent-secondary-dark: #0369a1;
     --accent-glow: 0 10px 24px rgba(79, 70, 229, 0.24);
-    --player-x: #ff3b5c;
-    --player-x-dark: #be123c;
+    --player-x: #e11d48;
+    --player-x-dark: #9f1239;
     --player-o: #2563eb;
     --player-o-dark: #1d4ed8;
-    --board-frame: #e2e8fb;
-    --board-ledge: #c3cef0;
+    --board-frame: #e3e8fa;
+    --board-ledge: #c3cdf0;
     --tile-bg: #ffffff;
-    --tile-ledge: #d5def5;
-    --card-ledge: #d7e0f6;
-    --danger: #ef4444;
+    --tile-ledge: #d4ddf4;
+    --card-ledge: #d4ddf4;
+    --danger: #e11d48;
     --success: #10b981;
     --warning: #f59e0b;
     --header-bg: #ffffff;
     --nav-bg: #ffffff;
-    --nav-border: #dbe3f8;
+    --nav-border: #d8dff5;
   }
 
-  /* SKY KINGDOM (OCEAN LIGHT) */
-  html[data-theme="ocean"] {
-    --bg-base: #eef8ff;
-    --bg-surface: #ffffff;
-    --bg-surface-elevated: #dff1ff;
-    --bg-card: #ffffff;
-    --border-subtle: #c2e3fc;
-    --border-accent: #0284c7;
-    --text-main: #0c2d48;
-    --text-muted: #4b6b84;
-    --accent-primary: #0ea5e9;
-    --accent-primary-dark: #0369a1;
-    --accent-secondary: #ff7a33;
-    --accent-glow: 0 10px 24px rgba(14, 165, 233, 0.24);
-    --player-x: #ff6b35;
-    --player-x-dark: #c2410c;
-    --player-o: #0284c7;
-    --player-o-dark: #075985;
-    --board-frame: #d8eeff;
-    --board-ledge: #a7d5f8;
-    --tile-bg: #ffffff;
-    --tile-ledge: #badff9;
-    --card-ledge: #bfe0fa;
-    --header-bg: #e4f4ff;
-    --nav-bg: #e4f4ff;
-    --nav-border: #c2e3fc;
-  }
-
-  /* JUNGLE QUEST (EMERALD LIGHT) */
-  html[data-theme="emerald"] {
-    --bg-base: #effdf5;
-    --bg-surface: #ffffff;
-    --bg-surface-elevated: #ddf9ea;
-    --bg-card: #ffffff;
-    --border-subtle: #bcefd3;
-    --border-accent: #059669;
-    --text-main: #063b2c;
-    --text-muted: #3d6e5d;
-    --accent-primary: #10b981;
-    --accent-primary-dark: #047857;
-    --accent-secondary: #f59e0b;
-    --accent-glow: 0 10px 24px rgba(16, 185, 129, 0.24);
-    --player-x: #f97316;
-    --player-x-dark: #c2410c;
-    --player-o: #10b981;
-    --player-o-dark: #047857;
-    --board-frame: #d7f7e6;
-    --board-ledge: #9fe4c2;
-    --tile-bg: #ffffff;
-    --tile-ledge: #b3ebd0;
-    --card-ledge: #b8edd3;
-    --header-bg: #e3fbef;
-    --nav-bg: #e3fbef;
-    --nav-border: #bcefd3;
-  }
-
-  /* ARCADE BERRY (CRIMSON LIGHT - DEFAULT) */
+  /* 2. RUBY ROSE (CRIMSON LIGHT - DEFAULT) */
   html[data-theme="crimson"] {
     --bg-base: #fff7f8;
     --bg-surface: #ffffff;
-    --bg-surface-elevated: #ffebef;
+    --bg-surface-elevated: #ffedf1;
     --bg-card: #ffffff;
-    --border-subtle: #fdd5dd;
-    --border-accent: #ff3b5c;
-    --text-main: #3b0a1a;
-    --text-muted: #7c3b4f;
-    --accent-primary: #ff3b5c;
-    --accent-primary-dark: #c8193b;
+    --border-subtle: #f9d2dc;
+    --border-accent: #e11d48;
+    --text-main: #2d0a16;
+    --text-muted: #7a4254;
+    --accent-primary: #e11d48;
+    --accent-primary-dark: #9f1239;
     --accent-secondary: #2563eb;
-    --accent-glow: 0 10px 24px rgba(255, 59, 92, 0.26);
-    --player-x: #ff3b5c;
-    --player-x-dark: #c8193b;
+    --accent-secondary-dark: #1d4ed8;
+    --accent-glow: 0 10px 24px rgba(225, 29, 72, 0.24);
+    --player-x: #f43f5e;
+    --player-x-dark: #be123c;
     --player-o: #2563eb;
     --player-o-dark: #1d4ed8;
-    --board-frame: #ffe4ea;
-    --board-ledge: #f9bac8;
+    --board-frame: #ffe4eb;
+    --board-ledge: #f5b6c7;
     --tile-bg: #ffffff;
-    --tile-ledge: #fccad5;
-    --card-ledge: #fad0da;
-    --header-bg: #fff0f3;
-    --nav-bg: #fff0f3;
-    --nav-border: #fdd5dd;
+    --tile-ledge: #f7c7d4;
+    --card-ledge: #f5cbd6;
+    --header-bg: #fff0f4;
+    --nav-bg: #fff0f4;
+    --nav-border: #f9d2dc;
   }
 
-  /* MIDNIGHT SLATE (DARK DEFAULT) — lower specificity (0,1,1) so specific dark themes below always win */
+  /* 3. SAPPHIRE SKY (OCEAN LIGHT) */
+  html[data-theme="ocean"] {
+    --bg-base: #f2f8ff;
+    --bg-surface: #ffffff;
+    --bg-surface-elevated: #e3f1ff;
+    --bg-card: #ffffff;
+    --border-subtle: #c5e0fb;
+    --border-accent: #0284c7;
+    --text-main: #0b2540;
+    --text-muted: #4b6985;
+    --accent-primary: #0284c7;
+    --accent-primary-dark: #075985;
+    --accent-secondary: #f97316;
+    --accent-secondary-dark: #c2410c;
+    --accent-glow: 0 10px 24px rgba(2, 132, 199, 0.24);
+    --player-x: #f97316;
+    --player-x-dark: #c2410c;
+    --player-o: #0284c7;
+    --player-o-dark: #075985;
+    --board-frame: #dceeff;
+    --board-ledge: #aed4f7;
+    --tile-bg: #ffffff;
+    --tile-ledge: #beddf9;
+    --card-ledge: #c2dff9;
+    --header-bg: #eaf5ff;
+    --nav-bg: #eaf5ff;
+    --nav-border: #c5e0fb;
+  }
+
+  /* 4. EMERALD MINT (EMERALD LIGHT) */
+  html[data-theme="emerald"] {
+    --bg-base: #f1fcf6;
+    --bg-surface: #ffffff;
+    --bg-surface-elevated: #dff7eb;
+    --bg-card: #ffffff;
+    --border-subtle: #bdebd4;
+    --border-accent: #059669;
+    --text-main: #063325;
+    --text-muted: #3e6b5b;
+    --accent-primary: #059669;
+    --accent-primary-dark: #047857;
+    --accent-secondary: #f59e0b;
+    --accent-secondary-dark: #b45309;
+    --accent-glow: 0 10px 24px rgba(5, 150, 105, 0.24);
+    --player-x: #ea580c;
+    --player-x-dark: #c2410c;
+    --player-o: #059669;
+    --player-o-dark: #047857;
+    --board-frame: #d8f5e6;
+    --board-ledge: #a4e2c3;
+    --tile-bg: #ffffff;
+    --tile-ledge: #b6e8cf;
+    --card-ledge: #bae9d2;
+    --header-bg: #e7faf0;
+    --nav-bg: #e7faf0;
+    --nav-border: #bdebd4;
+  }
+
+  /* 5. AMETHYST VIOLET (NEON LIGHT — WORKS IN BOTH LIGHT & DARK!) */
+  html[data-theme="neon"] {
+    --bg-base: #f9f6ff;
+    --bg-surface: #ffffff;
+    --bg-surface-elevated: #efe8ff;
+    --bg-card: #ffffff;
+    --border-subtle: #dcd0fc;
+    --border-accent: #7c3aed;
+    --text-main: #1e1138;
+    --text-muted: #615087;
+    --accent-primary: #7c3aed;
+    --accent-primary-dark: #5b21b6;
+    --accent-secondary: #0891b2;
+    --accent-secondary-dark: #0e7490;
+    --accent-glow: 0 10px 24px rgba(124, 58, 237, 0.24);
+    --player-x: #db2777;
+    --player-x-dark: #9d174d;
+    --player-o: #0891b2;
+    --player-o-dark: #155e75;
+    --board-frame: #ebe2ff;
+    --board-ledge: #cbb7fb;
+    --tile-bg: #ffffff;
+    --tile-ledge: #d7c7fc;
+    --card-ledge: #d7c7fc;
+    --header-bg: #f3edff;
+    --nav-bg: #f3edff;
+    --nav-border: #dcd0fc;
+  }
+
+  /* 6. CARBON GOLD (BLACK LIGHT — WARM STUDIO ALABASTER + GOLD, WORKS IN BOTH LIGHT & DARK!) */
+  html[data-theme="black"] {
+    --bg-base: #faf8f4;
+    --bg-surface: #ffffff;
+    --bg-surface-elevated: #f3eee5;
+    --bg-card: #ffffff;
+    --border-subtle: #e5dccb;
+    --border-accent: #d97706;
+    --text-main: #1c1917;
+    --text-muted: #6b645c;
+    --accent-primary: #d97706;
+    --accent-primary-dark: #92400e;
+    --accent-secondary: #18181b;
+    --accent-secondary-dark: #09090b;
+    --accent-glow: 0 10px 24px rgba(217, 119, 6, 0.24);
+    --player-x: #e11d48;
+    --player-x-dark: #9f1239;
+    --player-o: #d97706;
+    --player-o-dark: #92400e;
+    --board-frame: #efe8dc;
+    --board-ledge: #d8ccb8;
+    --tile-bg: #ffffff;
+    --tile-ledge: #e1d6c4;
+    --card-ledge: #e0d5c3;
+    --header-bg: #f6f2ea;
+    --nav-bg: #f6f2ea;
+    --nav-border: #e5dccb;
+  }
+
+  /* ==========================================
+     PRO DARK MODE VARIANTS (ALL 6 THEMES!)
+     ========================================== */
+
+  /* 1. ROYAL INDIGO DARK (0,1,1 base) */
   html[data-dark="true"] {
-    --bg-base: #0d1321;
-    --bg-surface: #151e33;
-    --bg-surface-elevated: #1e2a45;
-    --bg-card: #162036;
-    --border-subtle: #2b3b5e;
+    --bg-base: #0d1220;
+    --bg-surface: #151c31;
+    --bg-surface-elevated: #1e2845;
+    --bg-card: #161e34;
+    --border-subtle: #2b385c;
     --text-main: #f8fafc;
     --text-muted: #94a3b8;
-    --board-frame: #1b2742;
-    --board-ledge: #090e1a;
-    --tile-bg: #243354;
-    --tile-ledge: #121b2e;
-    --card-ledge: #0a101d;
-    --header-bg: #11192b;
-    --nav-bg: #11192b;
-    --nav-border: #253454;
+    --accent-primary: #6366f1;
+    --accent-primary-dark: #4338ca;
+    --accent-secondary: #38bdf8;
+    --accent-secondary-dark: #0284c7;
+    --board-frame: #1b2540;
+    --board-ledge: #090d18;
+    --tile-bg: #233052;
+    --tile-ledge: #11192e;
+    --card-ledge: #090e1a;
+    --header-bg: #11182b;
+    --nav-bg: #11182b;
+    --nav-border: #253254;
   }
 
-  /* SKY KINGDOM DARK (0,2,1) */
+  /* 2. RUBY ROSE DARK (0,2,1) */
+  html[data-theme="crimson"][data-dark="true"] {
+    --bg-base: #160a10;
+    --bg-surface: #23101a;
+    --bg-surface-elevated: #321826;
+    --bg-card: #24111b;
+    --border-subtle: #4e2339;
+    --text-main: #fff1f5;
+    --text-muted: #e6a3b8;
+    --accent-primary: #fb3a65;
+    --accent-primary-dark: #be123c;
+    --accent-secondary: #3b82f6;
+    --accent-secondary-dark: #1d4ed8;
+    --player-x: #fb3a65;
+    --player-x-dark: #be123c;
+    --player-o: #38bdf8;
+    --player-o-dark: #0284c7;
+    --board-frame: #2c1421;
+    --board-ledge: #0d0509;
+    --tile-bg: #3b1c2d;
+    --tile-ledge: #190912;
+    --card-ledge: #0f060a;
+    --header-bg: #1f0d16;
+    --nav-bg: #1f0d16;
+    --nav-border: #4e2339;
+  }
+
+  /* 3. SAPPHIRE SKY DARK (0,2,1) */
   html[data-theme="ocean"][data-dark="true"] {
-    --bg-base: #071726;
-    --bg-surface: #0d243b;
-    --bg-surface-elevated: #133252;
-    --bg-card: #0e263f;
-    --border-subtle: #1e4b73;
+    --bg-base: #071524;
+    --bg-surface: #0d2238;
+    --bg-surface-elevated: #14314f;
+    --bg-card: #0f253d;
+    --border-subtle: #1f4870;
     --text-main: #f0f9ff;
     --text-muted: #93c5fd;
-    --board-frame: #112d49;
-    --board-ledge: #040e18;
-    --tile-bg: #183c5e;
-    --tile-ledge: #091b2d;
-    --card-ledge: #040f1a;
-    --header-bg: #0a1f33;
-    --nav-bg: #0a1f33;
-    --nav-border: #1e4b73;
+    --accent-primary: #38bdf8;
+    --accent-primary-dark: #0284c7;
+    --accent-secondary: #fb923c;
+    --accent-secondary-dark: #c2410c;
+    --player-x: #fb923c;
+    --player-x-dark: #c2410c;
+    --player-o: #38bdf8;
+    --player-o-dark: #0284c7;
+    --board-frame: #122c47;
+    --board-ledge: #040d16;
+    --tile-bg: #183a5c;
+    --tile-ledge: #08192b;
+    --card-ledge: #050f1a;
+    --header-bg: #0a1d30;
+    --nav-bg: #0a1d30;
+    --nav-border: #1f4870;
   }
 
-  /* JUNGLE QUEST DARK (0,2,1) */
+  /* 4. EMERALD MINT DARK (0,2,1) */
   html[data-theme="emerald"][data-dark="true"] {
-    --bg-base: #061b14;
-    --bg-surface: #0b2b20;
-    --bg-surface-elevated: #113c2d;
-    --bg-card: #0c2e22;
-    --border-subtle: #1b5e46;
+    --bg-base: #061812;
+    --bg-surface: #0b261d;
+    --bg-surface-elevated: #12382b;
+    --bg-card: #0d2a20;
+    --border-subtle: #1b5742;
     --text-main: #ecfdf5;
     --text-muted: #6ee7b7;
-    --board-frame: #0f3829;
-    --board-ledge: #03110c;
-    --tile-bg: #154a37;
-    --tile-ledge: #072118;
-    --card-ledge: #04120d;
-    --header-bg: #08241a;
-    --nav-bg: #08241a;
-    --nav-border: #1b5e46;
+    --accent-primary: #10b981;
+    --accent-primary-dark: #047857;
+    --accent-secondary: #fbbf24;
+    --accent-secondary-dark: #b45309;
+    --player-x: #fb923c;
+    --player-x-dark: #c2410c;
+    --player-o: #34d399;
+    --player-o-dark: #059669;
+    --board-frame: #0f3326;
+    --board-ledge: #030f0b;
+    --tile-bg: #154534;
+    --tile-ledge: #071e16;
+    --card-ledge: #04100c;
+    --header-bg: #082018;
+    --nav-bg: #082018;
+    --nav-border: #1b5742;
   }
 
-  /* ARCADE BERRY DARK (0,2,1) */
-  html[data-theme="crimson"][data-dark="true"] {
-    --bg-base: #180912;
-    --bg-surface: #27101e;
-    --bg-surface-elevated: #38182b;
-    --bg-card: #28111f;
-    --border-subtle: #572440;
-    --text-main: #fff1f5;
-    --text-muted: #f9a8c4;
-    --board-frame: #311525;
-    --board-ledge: #0f040b;
-    --tile-bg: #411d32;
-    --tile-ledge: #1d0a15;
-    --card-ledge: #11050c;
-    --header-bg: #220d1a;
-    --nav-bg: #220d1a;
-    --nav-border: #572440;
-  }
-
-  /* CYBER ARCADE (NEON — ALWAYS DARK) */
-  html[data-theme="neon"],
+  /* 5. AMETHYST VIOLET DARK (0,2,1) */
   html[data-theme="neon"][data-dark="true"] {
-    --bg-base: #0c071e;
-    --bg-surface: #170e36;
-    --bg-surface-elevated: #22164c;
-    --bg-card: #180f38;
-    --border-subtle: #3b2878;
+    --bg-base: #100a21;
+    --bg-surface: #1a1136;
+    --bg-surface-elevated: #26194d;
+    --bg-card: #1c123a;
+    --border-subtle: #3d2a75;
     --border-accent: #a855f7;
     --text-main: #f8fafc;
-    --text-muted: #b7a9df;
+    --text-muted: #c0b3e6;
     --accent-primary: #a855f7;
     --accent-primary-dark: #7e22ce;
     --accent-secondary: #22d3ee;
-    --accent-glow: 0 10px 28px rgba(168, 85, 247, 0.4);
+    --accent-secondary-dark: #0891b2;
     --player-x: #f472b6;
     --player-x-dark: #db2777;
     --player-o: #22d3ee;
     --player-o-dark: #0891b2;
-    --board-frame: #1f1445;
+    --board-frame: #221647;
     --board-ledge: #080414;
-    --tile-bg: #2b1d5e;
-    --tile-ledge: #120b2c;
-    --card-ledge: #080414;
-    --header-bg: #130b2d;
-    --nav-bg: #130b2d;
-    --nav-border: #3b2878;
+    --tile-bg: #2e1f5e;
+    --tile-ledge: #130b2c;
+    --card-ledge: #080514;
+    --header-bg: #150d2e;
+    --nav-bg: #150d2e;
+    --nav-border: #3d2a75;
   }
 
-  /* OBSIDIAN PRO (BLACK LUXURY — ALWAYS DARK) */
-  html[data-theme="black"],
+  /* 6. CARBON GOLD DARK (0,2,1) */
   html[data-theme="black"][data-dark="true"] {
-    --bg-base: #09090d;
+    --bg-base: #0a0a0e;
     --bg-surface: #14141b;
-    --bg-surface-elevated: #1f1f29;
-    --bg-card: #15151d;
-    --border-subtle: #2e2e3d;
+    --bg-surface-elevated: #1f1f2a;
+    --bg-card: #16161f;
+    --border-subtle: #2f2f3f;
     --border-accent: #f59e0b;
     --text-main: #fafafa;
     --text-muted: #a1a1b5;
     --accent-primary: #f59e0b;
     --accent-primary-dark: #b45309;
     --accent-secondary: #f43f5e;
-    --accent-glow: 0 10px 26px rgba(245, 158, 11, 0.3);
+    --accent-secondary-dark: #be123c;
     --player-x: #fb7185;
     --player-x-dark: #e11d48;
     --player-o: #fbbf24;
     --player-o-dark: #d97706;
-    --board-frame: #1b1b25;
+    --board-frame: #1c1c27;
     --board-ledge: #040407;
-    --tile-bg: #262634;
+    --tile-bg: #272736;
     --tile-ledge: #101018;
     --card-ledge: #050508;
-    --header-bg: #101016;
-    --nav-bg: #101016;
-    --nav-border: #2e2e3d;
+    --header-bg: #111118;
+    --nav-bg: #111118;
+    --nav-border: #2f2f3f;
   }
 }
 
@@ -309,63 +401,85 @@ select {
 
 /* ==========================================
    3D TACTILE ARCADE GAME SURFACE UTILITIES
+   Placed in @layer components so Tailwind utility classes override cleanly!
    ========================================== */
+@layer components {
+  .card-3d {
+    background-color: var(--bg-card);
+    border: 2px solid var(--border-subtle);
+    border-radius: 28px;
+    box-shadow:
+      0 5px 0 var(--card-ledge),
+      0 12px 24px -10px rgba(0, 0, 0, 0.14);
+  }
 
-.card-3d {
-  background-color: var(--bg-card);
-  border: 2px solid var(--border-subtle);
-  box-shadow: 0 4px 0 var(--card-ledge);
-}
+  .btn-3d {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 16px;
+    background-color: var(--accent-primary);
+    color: #ffffff;
+    cursor: pointer;
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.34),
+      0 5px 0 var(--btn-ledge, var(--accent-primary-dark));
+    transition: transform 0.1s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.1s ease;
+  }
 
-.btn-3d {
-  box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.34),
-    0 5px 0 var(--btn-ledge, var(--accent-primary-dark));
-  transition: transform 0.1s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.1s ease;
-}
+  .btn-3d:active:not(:disabled) {
+    transform: translateY(3px);
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.24),
+      0 2px 0 var(--btn-ledge, var(--accent-primary-dark));
+  }
 
-.btn-3d:active:not(:disabled) {
-  transform: translateY(3px);
-  box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.24),
-    0 2px 0 var(--btn-ledge, var(--accent-primary-dark));
-}
+  .btn-3d-surface {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 16px;
+    background-color: var(--bg-surface-elevated);
+    color: var(--text-main);
+    border: 2px solid var(--border-subtle);
+    cursor: pointer;
+    box-shadow: 0 4px 0 var(--card-ledge);
+    transition: transform 0.1s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.1s ease;
+  }
 
-.btn-3d-surface {
-  background-color: var(--bg-surface-elevated);
-  border: 2px solid var(--border-subtle);
-  box-shadow: 0 4px 0 var(--card-ledge);
-  transition: transform 0.1s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.1s ease;
-}
+  .btn-3d-surface:active:not(:disabled) {
+    transform: translateY(3px);
+    box-shadow: 0 1px 0 var(--card-ledge);
+  }
 
-.btn-3d-surface:active:not(:disabled) {
-  transform: translateY(3px);
-  box-shadow: 0 1px 0 var(--card-ledge);
-}
+  .board-tray-3d {
+    background-color: var(--board-frame);
+    border: 2px solid var(--border-subtle);
+    border-radius: 30px;
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.25),
+      0 8px 0 var(--board-ledge),
+      0 18px 34px rgba(0, 0, 0, 0.14);
+  }
 
-.board-tray-3d {
-  background-color: var(--board-frame);
-  border: 2px solid var(--border-subtle);
-  box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.25),
-    0 8px 0 var(--board-ledge),
-    0 18px 34px rgba(0, 0, 0, 0.14);
-}
+  .tile-3d {
+    background-color: var(--tile-bg);
+    border: 2px solid var(--border-subtle);
+    border-radius: 16px;
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.3),
+      0 5px 0 var(--tile-ledge);
+    transition: transform 0.1s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.1s ease, background-color 0.15s ease;
+  }
 
-.tile-3d {
-  background-color: var(--tile-bg);
-  border: 2px solid var(--border-subtle);
-  box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.3),
-    0 5px 0 var(--tile-ledge);
-  transition: transform 0.1s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.1s ease, background-color 0.15s ease;
-}
-
-.tile-3d:active:not(:disabled) {
-  transform: translateY(3px);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.2),
-    0 2px 0 var(--tile-ledge);
+  .tile-3d:active:not(:disabled) {
+    transform: translateY(3px);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.2),
+      0 2px 0 var(--tile-ledge);
+  }
 }
 
 /* ==========================================
@@ -402,6 +516,56 @@ select {
 
 .win-pulse {
   animation: pulseGlow 0.9s infinite ease-in-out;
+}
+
+@keyframes trophyBounce {
+  0% {
+    transform: scale(0.4) translateY(16px);
+    opacity: 0;
+  }
+  55% {
+    transform: scale(1.12) translateY(-6px);
+    opacity: 1;
+  }
+  75% {
+    transform: scale(0.96) translateY(2px);
+  }
+  100% {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+  }
+}
+
+.trophy-bounce {
+  animation: trophyBounce 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes skullShake {
+  0% {
+    transform: scale(0.5);
+    opacity: 0;
+  }
+  30% {
+    transform: scale(1.08) rotate(-8deg);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.04) rotate(8deg);
+  }
+  70% {
+    transform: scale(1.02) rotate(-5deg);
+  }
+  85% {
+    transform: scale(1) rotate(3deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+}
+
+.skull-shake {
+  animation: skullShake 0.6s cubic-bezier(0.36, 0.07, 0.19, 0.97) forwards;
 }
 
 @keyframes strikeDraw {
@@ -465,6 +629,8 @@ select {
 @media (prefers-reduced-motion: reduce) {
   .piece-pop,
   .win-pulse,
+  .trophy-bounce,
+  .skull-shake,
   .strike-draw,
   .float-gentle,
   .radar-ping,
