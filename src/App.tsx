@@ -180,9 +180,24 @@ export default function App() {
   const aiMoveTimerRef = useRef<any>(null);
   const lastIncomingChallengeIdRef = useRef<string | null>(null);
   const profileRef = useRef<UserProfile>(profile);
+  const isGameOverRef = useRef<boolean>(isGameOver);
+  const handleMatchEndedRef = useRef<
+    (
+      result: 'win' | 'loss' | 'draw',
+      winner: Player | 'draw',
+      modeDescription: string,
+      opponentOverride?: string,
+      winnerNameOverride?: string,
+      movesOverride?: number
+    ) => void
+  >(() => {});
+  const handleExitOnlineRef = useRef<(notifyServer?: boolean) => void>(() => {});
   useEffect(() => {
     profileRef.current = profile;
   }, [profile]);
+  useEffect(() => {
+    isGameOverRef.current = isGameOver;
+  }, [isGameOver]);
   useEffect(() => {
     chatMessagesRef.current = chatMessages;
   }, [chatMessages]);
@@ -225,11 +240,15 @@ export default function App() {
    * Enforces the 5-online-match interstitial rule:
    * - Offline matches (VS Bot / Local 2P) NEVER increment or trigger this gate.
    * - Every completed online match (real players AND online community players) increments the counter.
-   * - Once 5 online matches have been completed, the very next online match action shows a real Google Interstitial Ad
-   *   (Google Mobile Ads SDK Test Ad in Debug APK / Live Ad in Release APK; Google H5 Ad Placement API Test Ad on Web).
+   * - Once 5 online matches have been completed, the very next online match action shows a real Google AdMob Interstitial Ad
+   *   (Google Mobile Ads SDK Test Ad in Debug APK / Live Ad in Release APK).
    */
   const runWithOnlineAdGate = (onProceed: () => void) => {
-    if (!admobService.isOnlineAdDue()) {
+    if (
+      !admobService.isOnlineAdDue() ||
+      !admobService.isNativeAndroidAdsAvailable() ||
+      admobService.isInRetryCooldown()
+    ) {
       onProceed();
       return;
     }
@@ -238,13 +257,18 @@ export default function App() {
     adInFlightRef.current = true;
     setResultModal((prev) => (prev.isOpen ? { isOpen: false, outcome: null, earnedXP: 0 } : prev));
 
-    admobService.showInterstitialAd().then((shown) => {
-      adInFlightRef.current = false;
-      if (shown) {
-        admobService.resetOnlineAdCounter();
-      }
-      onProceed();
-    });
+    admobService
+      .showInterstitialAd()
+      .then((shown) => {
+        if (shown) {
+          admobService.resetOnlineAdCounter();
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        adInFlightRef.current = false;
+        onProceed();
+      });
   };
 
   // Helper: Toast
@@ -513,7 +537,9 @@ export default function App() {
     };
   }, [currentUser, profile.blockedUids, profile.isGuest]);
 
-  // Listen to Active Online Match (Dual-Channel: RTDB ~50ms WebSocket + Firestore + Instant Offline Watchdog)
+  const currentUserUid = currentUser?.uid as string | undefined;
+
+  // Listen to Active Online Match (Dual-Channel: RTDB ~50ms WebSocket + Firestore + Resilient Watchdog)
   useEffect(() => {
     if (!activeOnlineMatchId) return;
 
@@ -537,7 +563,7 @@ export default function App() {
         exitOnlineMatch(activeOnlineMatchId, notifyServerUid, reason).catch(() => {});
       }
       addToast(message, 'error');
-      handleExitOnline(false);
+      handleExitOnlineRef.current(false);
     };
 
     const applyBoardAndRoundState = (params: {
@@ -554,10 +580,10 @@ export default function App() {
       if (onlineMatchCutRef.current) return;
 
       if (params.status === 'abandoned') {
-        const leftByMe = params.exitedBy === currentUser?.uid;
+        const leftByMe = params.exitedBy === currentUserUid;
         if (!leftByMe) {
           const effectiveSymbol: Player =
-            myOnlineSymbol || (params.playerXUid === currentUser?.uid ? 'X' : 'O');
+            myOnlineSymbol || (params.playerXUid === currentUserUid ? 'X' : 'O');
           const oppName = effectiveSymbol === 'X' ? onlineNamesRef.current.O : onlineNamesRef.current.X;
           const msg =
             params.reason === 'offline'
@@ -568,7 +594,7 @@ export default function App() {
           onlineMatchCutRef.current = true;
           cleanupPresenceWatch();
           addToast('You left the match.', 'info');
-          handleExitOnline(false);
+          handleExitOnlineRef.current(false);
         }
         return;
       }
@@ -583,11 +609,16 @@ export default function App() {
         return;
       }
 
-      // If a brand new rematch round started, reset piece counter
+      // If a brand new rematch round started, reset ALL per-round locks & UI cleanly
       if (incomingRound > onlineRoundRef.current) {
         onlineRoundRef.current = incomingRound;
         prevOnlinePiecesRef.current = 0;
         completedRoundKeyRef.current = null;
+        moveInFlightRef.current = false;
+        setRestartRequestedByMe(false);
+        setWinningLine([]);
+        setIsGameOver(false);
+        setResultModal((prev) => (prev.isOpen ? { isOpen: false, outcome: null, earnedXP: 0 } : prev));
       }
 
       // Play loud move sound when a new move arrives from the opponent (own move already played optimistically!)
@@ -610,7 +641,7 @@ export default function App() {
         if (completedRoundKeyRef.current !== roundKey) {
           completedRoundKeyRef.current = roundKey;
           const effectiveSymbol: Player =
-            myOnlineSymbol || (params.playerXUid === currentUser?.uid ? 'X' : 'O');
+            myOnlineSymbol || (params.playerXUid === currentUserUid ? 'X' : 'O');
           const won = params.winner === effectiveSymbol;
           const draw = params.winner === 'draw';
           const names = onlineNamesRef.current;
@@ -618,7 +649,7 @@ export default function App() {
           const winnerName =
             params.winner && params.winner !== 'draw' ? names[params.winner] : undefined;
 
-          handleMatchEnded(
+          handleMatchEndedRef.current(
             draw ? 'draw' : won ? 'win' : 'loss',
             params.winner || 'draw',
             'Online Match',
@@ -671,27 +702,28 @@ export default function App() {
         setCurrentRoomCode(matchData.roomCode);
       }
 
-      if (Array.isArray(matchData.restartRequests) && currentUser) {
-        setRestartRequestedByMe(matchData.restartRequests.includes(currentUser.uid));
+      if (Array.isArray(matchData.restartRequests) && currentUserUid) {
+        setRestartRequestedByMe(matchData.restartRequests.includes(currentUserUid));
       } else {
         setRestartRequestedByMe(false);
       }
 
       // Attach instant opponent offline / disconnect watcher once opponent UID is known
-      if (currentUser && !onlineOpponentUidRef.current) {
+      if (currentUserUid && !onlineOpponentUidRef.current) {
         const oppUid =
-          matchData.playerXUid === currentUser.uid ? matchData.playerOUid : matchData.playerXUid;
-        if (oppUid && oppUid !== currentUser.uid) {
+          matchData.playerXUid === currentUserUid ? matchData.playerOUid : matchData.playerXUid;
+        if (oppUid && oppUid !== currentUserUid) {
           onlineOpponentUidRef.current = oppUid;
-          const oppName = matchData.playerXUid === currentUser.uid ? nextNames.O : nextNames.X;
+          const oppName = matchData.playerXUid === currentUserUid ? nextNames.O : nextNames.X;
           cleanupPresenceWatch();
           onlinePresenceUnsubRef.current = setupMatchPresenceAndWatchOpponent(
             activeOnlineMatchId,
-            currentUser.uid,
+            currentUserUid,
             oppUid,
             () => {
               cutMatchWithAlert(`${oppName} went offline! Match ended.`, oppUid, 'offline');
-            }
+            },
+            () => adInFlightRef.current || isGameOverRef.current
           );
         }
       }
@@ -720,8 +752,8 @@ export default function App() {
       setChatMessages(messages);
     });
 
-    const unsubTyping = currentUser
-      ? listenToOpponentTyping(activeOnlineMatchId, currentUser.uid, (typerName) => {
+    const unsubTyping = currentUserUid
+      ? listenToOpponentTyping(activeOnlineMatchId, currentUserUid, (typerName) => {
           setOpponentTypingName(typerName);
         })
       : () => {};
@@ -734,11 +766,11 @@ export default function App() {
       unsubChat();
       unsubTyping();
       setOpponentTypingName(null);
-      if (currentUser) {
-        setMatchTypingStatus(activeOnlineMatchId, currentUser.uid, false);
+      if (currentUserUid) {
+        setMatchTypingStatus(activeOnlineMatchId, currentUserUid, false);
       }
     };
-  }, [activeOnlineMatchId, myOnlineSymbol, currentUser]);
+  }, [activeOnlineMatchId, myOnlineSymbol, currentUserUid]);
 
   // ==========================================
   // GAMEPLAY LOGIC
@@ -1085,11 +1117,32 @@ export default function App() {
   };
 
   const handleRestartGame = () => {
+    if (gameMode === 'online' && restartRequestedByMe) {
+      setResultModal({ isOpen: false, outcome: null, earnedXP: 0 });
+      addToast('Already waiting for opponent to accept rematch...');
+      return;
+    }
+
     const executeRestart = () => {
       if (gameMode === 'online' && activeOnlineMatchId && currentUser) {
-        requestMatchRestart(activeOnlineMatchId, currentUser.uid);
+        setResultModal({ isOpen: false, outcome: null, earnedXP: 0 });
         setRestartRequestedByMe(true);
-        addToast('Restart requested. Waiting for opponent...');
+        const matchIdSnapshot = activeOnlineMatchId;
+        const roundSnapshot = onlineRoundRef.current;
+
+        requestMatchRestart(matchIdSnapshot, currentUser.uid, roundSnapshot)
+          .then((res) => {
+            if (res.restarted) {
+              setRestartRequestedByMe(false);
+              addToast('New round started!', 'success');
+            } else {
+              addToast('Rematch requested. Waiting for opponent...');
+            }
+          })
+          .catch((err: any) => {
+            setRestartRequestedByMe(false);
+            addToast(err?.message || 'Could not request rematch. Try again.', 'error');
+          });
         return;
       }
 
@@ -1140,6 +1193,8 @@ export default function App() {
   }, [currentUser]);
 
   const enterOnlineArena = useCallback((matchId: string, symbol: Player, roomCode?: string) => {
+    cancelPendingAIMove();
+    cancelPendingCommunityChat();
     completedRoundKeyRef.current = null;
     prevOnlinePiecesRef.current = 0;
     onlineRoundRef.current = 1;
@@ -1150,6 +1205,7 @@ export default function App() {
     setCurrentTurn('X');
     setWinningLine([]);
     setIsGameOver(false);
+    setMoveHistory([]);
     setScores({ X: 0, O: 0, draws: 0 });
     setActiveCommunityOpponent(null);
     setChatMessages([]);
@@ -1163,6 +1219,8 @@ export default function App() {
   }, []);
 
   const handleExitOnline = (notifyServer: boolean = true) => {
+    cancelPendingAIMove();
+    cancelPendingCommunityChat();
     if (onlinePresenceUnsubRef.current) {
       onlinePresenceUnsubRef.current();
       onlinePresenceUnsubRef.current = null;
@@ -1186,6 +1244,10 @@ export default function App() {
     setGameMode('computer');
     setActiveTab('online');
   };
+
+  // Keep latest handlers in refs so long-lived online match listeners never invoke stale closures
+  handleMatchEndedRef.current = handleMatchEnded;
+  handleExitOnlineRef.current = handleExitOnline;
 
   // ==========================================
   // ONLINE MULTIPLAYER ACTIONS
@@ -1907,7 +1969,7 @@ export default function App() {
 
       {/* In-App Confirmation Dialog */}
       {confirmDialog && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 animate-in fade-in duration-150">
           <div className="card-3d w-full max-w-xs p-6 flex flex-col items-center text-center animate-in zoom-in-95 duration-200">
             <h3 className="font-display font-bold text-xl" style={{ color: 'var(--text-main)' }}>
               {confirmDialog.title}

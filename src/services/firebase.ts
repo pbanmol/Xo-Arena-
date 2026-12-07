@@ -1304,7 +1304,8 @@ export function setupMatchPresenceAndWatchOpponent(
   matchId: string,
   myUid: string,
   opponentUid: string,
-  onOpponentOffline: () => void
+  onOpponentOffline: () => void,
+  isWatchdogPaused?: () => boolean
 ): Unsubscribe {
   if (!matchId || !myUid || !opponentUid) return () => {};
 
@@ -1319,6 +1320,14 @@ export function setupMatchPresenceAndWatchOpponent(
   let lastOppHeartbeatAt = Date.now();
   const startedAt = Date.now();
   let hiddenTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const isPaused = () => {
+    try {
+      return Boolean(isWatchdogPaused?.());
+    } catch {
+      return false;
+    }
+  };
 
   const fireOpponentOffline = () => {
     if (cleanedUp || triggeredOffline) return;
@@ -1396,40 +1405,47 @@ export function setupMatchPresenceAndWatchOpponent(
     () => {}
   );
 
-  // Fast 3-second heartbeat + watchdog for abrupt network drops (e.g. Airplane Mode / Wi-Fi off)
+  // Heartbeat + resilient watchdog (extends grace window during ads & between rematch rounds)
   const heartbeatInterval = setInterval(() => {
     if (cleanedUp) return;
-    if (typeof document === 'undefined' || !document.hidden) {
+    const paused = isPaused();
+    if (typeof document === 'undefined' || !document.hidden || paused) {
       publishMyOnline();
     }
     const now = Date.now();
-    // If opponent was active and stopped heartbeating for > 10s, or never appeared after 14s
-    if (opponentSeenOnline && now - lastOppHeartbeatAt > 10000) {
+    const activeTimeoutMs = paused ? 65000 : 22000;
+    const initialTimeoutMs = paused ? 65000 : 26000;
+    if (opponentSeenOnline && now - lastOppHeartbeatAt > activeTimeoutMs) {
       fireOpponentOffline();
-    } else if (!opponentSeenOnline && now - startedAt > 14000 && now - lastOppHeartbeatAt > 12000) {
+    } else if (!opponentSeenOnline && now - startedAt > initialTimeoutMs && now - lastOppHeartbeatAt > activeTimeoutMs) {
       fireOpponentOffline();
     }
   }, 3000);
 
   const handlePageHide = () => {
-    publishMyOffline();
+    if (!isPaused()) {
+      publishMyOffline();
+    }
   };
 
   const handleVisibility = () => {
     if (cleanedUp) return;
     if (document.hidden) {
+      // Never mark offline while watching a full-screen AdMob ad or waiting between rounds
+      if (isPaused()) return;
       if (hiddenTimer) clearTimeout(hiddenTimer);
-      // If player leaves app/switches away for > 6 seconds, mark offline so opponent isn't stuck
       hiddenTimer = setTimeout(() => {
-        if (!cleanedUp && document.hidden) {
+        if (!cleanedUp && document.hidden && !isPaused()) {
           publishMyOffline();
         }
-      }, 6000);
+      }, 18000);
     } else {
       if (hiddenTimer) {
         clearTimeout(hiddenTimer);
         hiddenTimer = null;
       }
+      // Refresh heartbeat clock on return (e.g., after AdActivity closes) so we never falsely cut the match
+      lastOppHeartbeatAt = Date.now();
       publishMyOnline();
     }
   };
@@ -1501,6 +1517,7 @@ export async function makeOnlineMove(
       status: nextStatus,
       winner: outcome ? outcome.winner : null,
       winningLine,
+      round: currentRound,
       updatedAt: serverTimestamp()
     });
 
@@ -1530,27 +1547,60 @@ export async function makeOnlineMove(
       status: isOver ? 'completed' : 'active',
       winner: outcome ? outcome.winner : null,
       winningLine: outcome ? outcome.line : [],
+      round: Number(match.round || currentRound || 1),
       updatedAt: serverTimestamp()
     });
     return true;
   });
 }
 
-export async function requestMatchRestart(matchId: string, uid: string) {
+export async function requestMatchRestart(
+  matchId: string,
+  uid: string,
+  expectedRound?: number
+): Promise<{ restarted: boolean; round?: number }> {
   const matchRef = doc(db, 'matches', matchId);
-  let restartedRound: number | null = null;
+  let txResult: { restarted: boolean; round?: number; shouldWriteRtdb?: boolean } = {
+    restarted: false
+  };
 
   await runTransaction(db, async (tx) => {
+    // Always reset result at the start of every transaction attempt in case of contention retries
+    txResult = { restarted: false };
+
     const snap = await tx.get(matchRef);
-    if (!snap.exists()) return;
+    if (!snap.exists()) {
+      throw new Error('Match is no longer active.');
+    }
     const match = snap.data() as OnlineMatch;
+
+    if (match.status === 'abandoned') {
+      throw new Error('Match has already ended.');
+    }
+
+    const currentRound = Number(match.round || 1);
+
+    // If the opponent already advanced the match into a brand new round, don't enqueue a stale request
+    if (
+      typeof expectedRound === 'number' &&
+      currentRound > expectedRound &&
+      match.status === 'active'
+    ) {
+      txResult = { restarted: true, round: currentRound, shouldWriteRtdb: false };
+      return;
+    }
 
     const reqs = Array.isArray(match.restartRequests) ? [...match.restartRequests] : [];
     if (!reqs.includes(uid)) reqs.push(uid);
 
-    const bothReady = reqs.includes(match.playerXUid) && reqs.includes(match.playerOUid);
+    const bothReady =
+      Boolean(match.playerXUid) &&
+      Boolean(match.playerOUid) &&
+      reqs.includes(match.playerXUid) &&
+      reqs.includes(match.playerOUid);
+
     if (bothReady) {
-      restartedRound = (match.round || 1) + 1;
+      const nextRound = currentRound + 1;
       tx.update(matchRef, {
         board: Array(9).fill(null),
         currentTurn: 'X',
@@ -1558,29 +1608,33 @@ export async function requestMatchRestart(matchId: string, uid: string) {
         winner: null,
         winningLine: [],
         restartRequests: [],
-        round: restartedRound,
+        round: nextRound,
         restartedAt: serverTimestamp(),
         updatedAt: serverTimestamp()
       });
+      txResult = { restarted: true, round: nextRound, shouldWriteRtdb: true };
     } else {
       tx.update(matchRef, {
         restartRequests: reqs,
         updatedAt: serverTimestamp()
       });
+      txResult = { restarted: false, round: currentRound, shouldWriteRtdb: false };
     }
   });
 
-  if (restartedRound !== null) {
+  if (txResult.shouldWriteRtdb && txResult.round !== undefined) {
     set(ref(rtdb, `/match_live/${matchId}`), {
       board: Array(9).fill(''),
       currentTurn: 'X',
       status: 'active',
       winner: null,
       winningLine: [],
-      round: restartedRound,
+      round: txResult.round,
       updatedAt: Date.now()
     }).catch(() => {});
   }
+
+  return { restarted: txResult.restarted, round: txResult.round };
 }
 
 /**

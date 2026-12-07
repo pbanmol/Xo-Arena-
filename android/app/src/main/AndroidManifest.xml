@@ -36,7 +36,7 @@
         </provider>
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
-            android:value="ca-app-pub-9562301904514700~7168289282" />
+            android:value="${admobAppId}" />
     </application>
 
     <!-- Permissions -->

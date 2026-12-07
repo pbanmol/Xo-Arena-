@@ -335,11 +335,12 @@ export const GameArena: React.FC<GameArenaProps> = ({
 
         <button
           type="button"
+          disabled={Boolean(restartRequestedByMe)}
           onClick={() => {
             sound.playClick();
             onRestart();
           }}
-          className="flex-1 h-12 rounded-2xl btn-3d text-white text-sm font-display font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+          className="flex-1 h-12 rounded-2xl btn-3d text-white text-sm font-display font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-65 disabled:cursor-default"
           style={{ backgroundColor: 'var(--accent-primary)' }}
         >
           <RotateCcw size={17} strokeWidth={2.5} />

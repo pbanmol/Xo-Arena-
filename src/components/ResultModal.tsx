@@ -24,7 +24,7 @@ export const ResultModal: React.FC<ResultModalProps> = ({
     if (isOpen && outcome === 'win') {
       try {
         confetti({
-          particleCount: 50,
+          particleCount: 45,
           spread: 70,
           origin: { y: 0.6 },
           disableForReducedMotion: true
@@ -33,6 +33,13 @@ export const ResultModal: React.FC<ResultModalProps> = ({
         // ignore
       }
     }
+    return () => {
+      try {
+        confetti.reset();
+      } catch {
+        // ignore
+      }
+    };
   }, [isOpen, outcome]);
 
   if (!isOpen || !outcome) return null;
