@@ -17,9 +17,9 @@ interface SettingsScreenProps {
   isLoggedIn: boolean;
   isGuest?: boolean;
   isPremium?: boolean;
+  premiumPrice?: number;
   upgradeStatus?: 'pending' | 'approved' | 'rejected' | null;
   onOpenUpgrade: () => void;
-  isAdmin?: boolean;
   onOpenAdmin?: () => void;
 }
 
@@ -53,11 +53,28 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   isLoggedIn,
   isGuest,
   isPremium,
+  premiumPrice = 49,
   upgradeStatus,
   onOpenUpgrade,
-  isAdmin,
   onOpenAdmin
 }) => {
+  const versionTapRef = React.useRef({ count: 0, lastAt: 0 });
+
+  const handleVersionTap = () => {
+    if (!onOpenAdmin) return;
+    const now = Date.now();
+    if (now - versionTapRef.current.lastAt > 2000) {
+      versionTapRef.current.count = 0;
+    }
+    versionTapRef.current.lastAt = now;
+    versionTapRef.current.count += 1;
+    if (versionTapRef.current.count >= 5) {
+      versionTapRef.current.count = 0;
+      sound.playClick();
+      onOpenAdmin();
+    }
+  };
+
   return (
     <div className="flex flex-col gap-4 animate-in fade-in duration-200">
       {/* Ad-Free Upgrade Card */}
@@ -80,10 +97,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             </div>
             <div className="text-[11px] font-medium truncate" style={{ color: 'var(--text-muted)' }}>
               {isPremium
-                ? 'Zero ads in all online matches'
+                ? 'Zero ads in all matches'
                 : upgradeStatus === 'pending'
                 ? 'Payment verification pending'
-                : 'Remove online ads permanently'}
+                : `₹${premiumPrice} one-time · Remove all ads`}
             </div>
           </div>
         </div>
@@ -278,7 +295,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
       {/* Support & Account */}
       <div className="card-3d rounded-[26px] p-4.5 flex flex-col gap-2.5">
-        {isAdmin && onOpenAdmin && (
+        {onOpenAdmin && (
           <button
             type="button"
             onClick={() => {
@@ -292,7 +309,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             }}
           >
             <ShieldCheck size={17} strokeWidth={2.5} />
-            <span>Admin Panel · Verify Payments</span>
+            <span>Admin Center</span>
           </button>
         )}
 
@@ -335,9 +352,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         </button>
       </div>
 
-      <div className="text-center text-[11px] font-display font-semibold tracking-wider py-2" style={{ color: 'var(--text-muted)' }}>
-        XO ARENA v1.0.0 · MADE BY PBX
-      </div>
+      <button
+        type="button"
+        onClick={handleVersionTap}
+        className="w-full text-center text-[11px] font-display font-semibold tracking-wider py-2 cursor-pointer"
+        style={{ color: 'var(--text-muted)' }}
+      >
+        XO ARENA v1.2.0 · MADE BY PBX
+      </button>
     </div>
   );
 };

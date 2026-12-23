@@ -32,10 +32,10 @@ import {
   cancelOutgoingChallenge,
   createPrivateRoom,
   declineChallenge,
+  DEFAULT_PREMIUM_PRICE_INR,
   exitOnlineMatch,
   fetchOnlinePlayersOnce,
   initAuthListener,
-  isAuthorizedAdminUser,
   joinMatchmakingQueue,
   joinPrivateRoom,
   listenToChat,
@@ -47,6 +47,7 @@ import {
   listenToOnlinePlayers,
   listenToOpponentTyping,
   listenToOutgoingChallenge,
+  listenToPremiumPrice,
   loginWithEmail,
   logOut,
   makeOnlineMove,
@@ -238,6 +239,9 @@ export default function App() {
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
   const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [upgradeRequest, setUpgradeRequest] = useState<UpgradeRequest | null>(null);
+  const [premiumPrice, setPremiumPrice] = useState<number>(() =>
+    Number(storage.get<number>('premium_price_inr', DEFAULT_PREMIUM_PRICE_INR)) || DEFAULT_PREMIUM_PRICE_INR
+  );
   const [vpnBlockState, setVpnBlockState] = useState<{ isOpen: boolean; reason: SecurityBlockReason }>({
     isOpen: false,
     reason: ''
@@ -245,8 +249,12 @@ export default function App() {
   const pendingBlockedActionRef = useRef<(() => void) | null>(null);
   const adInFlightRef = useRef<boolean>(false);
 
-  // Preload Unity Rewarded Ad early & listen for native VPN/Private DNS state on app resume
+  // Subscribe to live Admin-configured Premium Price & preload Unity Ad early
   useEffect(() => {
+    const unsubPrice = listenToPremiumPrice((price) => {
+      setPremiumPrice(price);
+    });
+
     unityAdsService.preloadAd();
 
     const handleSecurityState = (event: Event) => {
@@ -272,18 +280,34 @@ export default function App() {
     };
 
     window.addEventListener('androidSecurityState', handleSecurityState);
-    return () => window.removeEventListener('androidSecurityState', handleSecurityState);
+    return () => {
+      unsubPrice();
+      window.removeEventListener('androidSecurityState', handleSecurityState);
+    };
   }, []);
 
   /**
-   * Enforces the 5-online-match Unity Ads + OS-level VPN/DNS gate:
-   * - Ad-Free (Premium) users & Offline matches (VS Bot / Local 2P) NEVER see ads.
-   * - Free users: if VPN or custom Private DNS is active, ads do not load/show and user sees the blocker popup.
-   * - After 5 completed online matches, clicking to start/rematch the 6th online match shows a Live Unity Ad,
-   *   then resets the counter to 0 and proceeds into the match.
+   * Simple 5-Match Unity Ads Rule (Online + Offline Combined):
+   * - Ad-Free (Premium) users never see ads.
+   * - Every 5 completed matches (bot, local 2P, or online), starting the 6th match calls the Unity Ad
+   *   (Game ID: 800553499, Placement: Rewarded_Android, testMode: false).
+   * - If internet is OFF, skip the ad cleanly and start the match immediately with zero errors.
+   * - If internet is ON and VPN/Private DNS is active, show the blocker popup.
    */
   const runWithOnlineAdGate = (onProceed: () => void) => {
     if (profileRef.current.isPremium || profileRef.current.adFree) {
+      onProceed();
+      return;
+    }
+
+    if (!unityAdsService.isAdDue(false)) {
+      onProceed();
+      return;
+    }
+
+    // If device is offline, skip ad silently so offline play never breaks
+    if (!unityAdsService.isDeviceOnline()) {
+      unityAdsService.resetAdCounter();
       onProceed();
       return;
     }
@@ -295,14 +319,9 @@ export default function App() {
       return;
     }
 
-    if (!unityAdsService.isOnlineAdDue(false)) {
-      onProceed();
-      return;
-    }
-
     if (!unityAdsService.isBridgeAvailable()) {
       addToast('Unity Ads run inside Android APK. Starting match...', 'info');
-      unityAdsService.resetOnlineAdCounter();
+      unityAdsService.resetAdCounter();
       onProceed();
       return;
     }
@@ -327,13 +346,14 @@ export default function App() {
           });
           return;
         }
-        unityAdsService.resetOnlineAdCounter();
-        if (!outcome.shown) {
+        unityAdsService.resetAdCounter();
+        if (!outcome.shown && !outcome.skippedOffline) {
           unityAdsService.preloadAd();
         }
         onProceed();
       })
       .catch(() => {
+        unityAdsService.resetAdCounter();
         unityAdsService.preloadAd();
         onProceed();
       })
@@ -564,7 +584,7 @@ export default function App() {
         setProfile(updated);
         storage.saveProfile(updated);
         if (isPremium) {
-          unityAdsService.resetOnlineAdCounter();
+          unityAdsService.resetAdCounter();
           addToast('Ad-Free Pass Activated! Enjoy zero ads.', 'success');
         }
       }
@@ -895,41 +915,45 @@ export default function App() {
   };
 
   const startComputerMatch = () => {
-    cancelPendingAIMove();
-    cancelPendingCommunityChat();
-    setActiveCommunityOpponent(null);
-    setChatMessages([]);
-    setGameMode('computer');
-    setBoard(Array(9).fill(null));
-    setCurrentTurn('X');
-    setWinningLine([]);
-    setIsGameOver(false);
-    setMoveHistory([]);
-    setPlayerNames({
-      X: profile.displayName || 'Player X',
-      O: 'XO Bot'
+    runWithOnlineAdGate(() => {
+      cancelPendingAIMove();
+      cancelPendingCommunityChat();
+      setActiveCommunityOpponent(null);
+      setChatMessages([]);
+      setGameMode('computer');
+      setBoard(Array(9).fill(null));
+      setCurrentTurn('X');
+      setWinningLine([]);
+      setIsGameOver(false);
+      setMoveHistory([]);
+      setPlayerNames({
+        X: profile.displayName || 'Player X',
+        O: 'XO Bot'
+      });
+      setScores({ X: 0, O: 0, draws: 0 });
+      setActiveTab('arena');
     });
-    setScores({ X: 0, O: 0, draws: 0 });
-    setActiveTab('arena');
   };
 
   const startLocalMatch = (nameX: string, nameO: string) => {
-    cancelPendingAIMove();
-    cancelPendingCommunityChat();
-    setActiveCommunityOpponent(null);
-    setChatMessages([]);
-    setGameMode('local');
-    setBoard(Array(9).fill(null));
-    setCurrentTurn('X');
-    setWinningLine([]);
-    setIsGameOver(false);
-    setMoveHistory([]);
-    setPlayerNames({
-      X: nameX,
-      O: nameO
+    runWithOnlineAdGate(() => {
+      cancelPendingAIMove();
+      cancelPendingCommunityChat();
+      setActiveCommunityOpponent(null);
+      setChatMessages([]);
+      setGameMode('local');
+      setBoard(Array(9).fill(null));
+      setCurrentTurn('X');
+      setWinningLine([]);
+      setIsGameOver(false);
+      setMoveHistory([]);
+      setPlayerNames({
+        X: nameX,
+        O: nameO
+      });
+      setScores({ X: 0, O: 0, draws: 0 });
+      setActiveTab('arena');
     });
-    setScores({ X: 0, O: 0, draws: 0 });
-    setActiveTab('arena');
   };
 
   const handleCellClick = (index: number) => {
@@ -1117,14 +1141,9 @@ export default function App() {
       syncUserProfile(updatedProf);
     }
 
-    // Count every completed online match (real players & online community opponents) for 5-match Unity Ads rule
-    // Offline play (VS Bot, Local 2P) and Ad-Free Premium accounts never trigger online ad counts.
-    const isOnlineBattle =
-      gameMode === 'online' ||
-      Boolean(activeCommunityOpponent) ||
-      modeDescription.toLowerCase().includes('online');
-    if (isOnlineBattle && !updatedProf.isPremium && !updatedProf.adFree) {
-      unityAdsService.recordOnlineMatchCompleted(false);
+    // Simple 5-Match Rule: Count EVERY completed match (online or offline) for non-Premium users
+    if (!updatedProf.isPremium && !updatedProf.adFree) {
+      unityAdsService.recordMatchCompleted(false);
     }
 
     // Add match record to history
@@ -1254,12 +1273,7 @@ export default function App() {
       setResultModal({ isOpen: false, outcome: null, earnedXP: 0 });
     };
 
-    if (gameMode === 'online' || Boolean(activeCommunityOpponent)) {
-      runWithOnlineAdGate(executeRestart);
-      return;
-    }
-
-    executeRestart();
+    runWithOnlineAdGate(executeRestart);
   };
 
   const clearOutgoingChallenge = useCallback((cancelRemote: boolean = false) => {
@@ -2056,14 +2070,10 @@ export default function App() {
             isLoggedIn={isSignedInAccount}
             isGuest={isGuestSession}
             isPremium={Boolean(profile.isPremium || profile.adFree)}
+            premiumPrice={premiumPrice}
             upgradeStatus={upgradeRequest?.status ?? null}
             onOpenUpgrade={() => setUpgradeModalOpen(true)}
-            isAdmin={isAuthorizedAdminUser(currentUser)}
-            onOpenAdmin={() => {
-              if (isAuthorizedAdminUser(currentUser)) {
-                setAdminModalOpen(true);
-              }
-            }}
+            onOpenAdmin={() => setAdminModalOpen(true)}
           />
         )}
       </main>
@@ -2203,26 +2213,27 @@ export default function App() {
         }}
       />
 
-      {/* Ad-Free Upgrade Modal (FamPay QR + UPI + Proof Verification) */}
+      {/* Ad-Free Upgrade Modal (Live FamPay QR + UPI 7340986216@fam + Proof Verification) */}
       <UpgradeModal
         isOpen={upgradeModalOpen}
         onClose={() => setUpgradeModalOpen(false)}
         profile={profile}
         isLoggedIn={isSignedInAccount}
+        premiumPrice={premiumPrice}
         upgradeRequest={upgradeRequest}
         onOpenAuth={() => setAuthModalOpen(true)}
         onToast={addToast}
       />
 
-      {/* Single-Admin Verification Panel (Strictly Gated) */}
-      {isAuthorizedAdminUser(currentUser) && (
-        <AdminPanelModal
-          isOpen={adminModalOpen}
-          onClose={() => setAdminModalOpen(false)}
-          currentUser={currentUser}
-          onToast={addToast}
-        />
-      )}
+      {/* Password-Protected Admin Center */}
+      <AdminPanelModal
+        isOpen={adminModalOpen}
+        onClose={() => setAdminModalOpen(false)}
+        currentUser={currentUser}
+        premiumPrice={premiumPrice}
+        onPriceUpdated={(newPrice) => setPremiumPrice(newPrice)}
+        onToast={addToast}
+      />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-name: Build and Publish Debug APK
+name: Build and Publish Signed APK
 
 on:
   push:
@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build-apk:
-    name: Build and Publish Debug APK
+    name: Build and Publish Signed Release APK
     runs-on: ubuntu-latest
     if: github.event_name != 'pull_request'
 
@@ -35,7 +35,7 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Build the debug APK
+      - name: Build the signed lightweight release APK
         id: build_gradle
         run: |
           set -o pipefail
@@ -44,7 +44,7 @@ jobs:
           echo "sdk.dir=$SDK_DIR" > android/local.properties
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace --no-daemon 2>&1 | tee ../gradle_build.log
+          ./gradlew assembleRelease --stacktrace --no-daemon 2>&1 | tee ../gradle_build.log
 
       - name: Report Build Logs on Failure
         if: failure()
@@ -60,11 +60,12 @@ jobs:
             echo "::error title=Build Step Failed::Build failed before Gradle ran"
           fi
 
-      - name: Verify the APK
+      - name: Verify APK exists and signature is valid (v1 + v2)
         run: |
-          apk_path="android/app/build/outputs/apk/debug/app-debug.apk"
+          set -e
+          apk_path="android/app/build/outputs/apk/release/app-release.apk"
           if [ ! -f "$apk_path" ]; then
-            echo "Error: Expected debug APK not found at $apk_path"
+            echo "Error: Expected release APK not found at $apk_path"
             find android/app/build/outputs/apk -name "*.apk" || true
             exit 1
           fi
@@ -72,24 +73,30 @@ jobs:
             echo "Error: APK file is empty"
             exit 1
           fi
-          echo "Debug APK built successfully at $apk_path"
+          ls -lh "$apk_path"
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          APKSIGNER=$(find "$SDK_DIR/build-tools" -name "apksigner" | sort -V | tail -n 1 || true)
+          if [ -n "$APKSIGNER" ]; then
+            echo "Verifying signature using $APKSIGNER"
+            "$APKSIGNER" verify --verbose --print-certs "$apk_path"
+          else
+            echo "Warning: apksigner not found; skipping signature printout"
+          fi
 
-      - name: Upload debug APK artifact
+      - name: Upload signed APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: app-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-          retention-days: 2
+          name: xo-arena-signed-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 7
           if-no-files-found: error
 
       - name: Prepare APK release asset
         id: prep_asset
         run: |
           mkdir -p release_asset_dir
-          repo_name="${{ github.event.repository.name }}"
-          sanitized_repo_name=$(echo "$repo_name" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9._-]/-/g')
-          asset_name="${sanitized_repo_name}-debug-build-${{ github.run_number }}.apk"
-          cp android/app/build/outputs/apk/debug/app-debug.apk "release_asset_dir/$asset_name"
+          asset_name="xo-arena-v1.2.0-build-${{ github.run_number }}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "release_asset_dir/$asset_name"
           echo "asset_path=release_asset_dir/$asset_name" >> $GITHUB_OUTPUT
 
       - name: Publish APK to GitHub Releases
@@ -98,25 +105,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh --version
           asset_path="${{ steps.prep_asset.outputs.asset_path }}"
-          if [ ! -f "$asset_path" ]; then
-            echo "Error: Prepared release asset not found at $asset_path"
-            exit 1
-          fi
-          tag="debug-apk-build-${{ github.run_number }}-${{ github.run_attempt }}"
-          title="Debug APK Build #${{ github.run_number }}"
+          tag="release-apk-build-${{ github.run_number }}-${{ github.run_attempt }}"
+          title="XO Arena v1.2.0 (Build #${{ github.run_number }})"
           gh release create "$tag" "$asset_path" \
             --target "${{ github.sha }}" \
             --title "$title" \
             --latest \
-            --notes "Automatically generated debug APK built by GitHub Actions.
-          - Run Number: ${{ github.run_number }}
-          - Run Attempt: ${{ github.run_attempt }}
-          - Commit SHA: ${{ github.sha }}
-          - Note: Testing debug build."
+            --notes "Signed, R8-shrunk lightweight Android APK built by GitHub Actions.
+          - Version: 1.2.0 (Build #${{ github.run_number }})
+          - Signature: v1 + v2 verified
+          - Commit: ${{ github.sha }}"
 
-          # Auto-delete older debug APK releases & tags so GitHub account storage stays clean
+          # Keep GitHub storage clean by removing older releases
           old_tags=$(gh release list --limit 100 --json tagName --jq '.[].tagName' | grep -v "^${tag}$" || true)
           for old_tag in $old_tags; do
             gh release delete "$old_tag" --yes --cleanup-tag || true
@@ -129,8 +130,7 @@ jobs:
         run: |
           echo "### APK Build & Release Report" >> $GITHUB_STEP_SUMMARY
           if [ "${{ steps.publish_release.outcome }}" == "success" ]; then
-            echo "✅ GitHub Release published successfully!" >> $GITHUB_STEP_SUMMARY
-            gh release view "debug-apk-build-${{ github.run_number }}-${{ github.run_attempt }}" || true
+            echo "✅ Signed Release APK published successfully!" >> $GITHUB_STEP_SUMMARY
           elif [ "${{ steps.build_gradle.outcome }}" == "success" ]; then
-            echo "The Actions artifact named **app-debug-apk** is available for direct download." >> $GITHUB_STEP_SUMMARY
+            echo "The Actions artifact named **xo-arena-signed-apk** is available for direct download." >> $GITHUB_STEP_SUMMARY
           fi

@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
 import { UpgradeRequest, UserProfile } from '../types/game';
 import {
+  buildUpiPaymentUrl,
   submitUpgradeRequest,
-  UPGRADE_AMOUNT_INR,
   UPGRADE_UPI_ID
 } from '../services/firebase';
 import { unityAdsService } from '../services/unityAds';
@@ -26,19 +27,18 @@ interface UpgradeModalProps {
   onClose: () => void;
   profile: UserProfile;
   isLoggedIn: boolean;
+  premiumPrice: number;
   upgradeRequest: UpgradeRequest | null;
   onOpenAuth: () => void;
   onToast: (msg: string, type?: 'info' | 'success' | 'error') => void;
 }
-
-const FAMPAY_QR_SRC = '/fampay-qr.png';
-const UPI_PAYMENT_URL = `upi://pay?pa=${encodeURIComponent(UPGRADE_UPI_ID)}&pn=${encodeURIComponent('XO Arena')}&am=${UPGRADE_AMOUNT_INR}&cu=INR&tn=${encodeURIComponent('XO Arena Ad-Free Upgrade')}`;
 
 export const UpgradeModal: React.FC<UpgradeModalProps> = ({
   isOpen,
   onClose,
   profile,
   isLoggedIn,
+  premiumPrice,
   upgradeRequest,
   onOpenAuth,
   onToast
@@ -48,6 +48,32 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
   const [screenshotName, setScreenshotName] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [copiedUpi, setCopiedUpi] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
+
+  const upiPaymentUrl = buildUpiPaymentUrl(premiumPrice);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    QRCode.toDataURL(upiPaymentUrl, {
+      width: 240,
+      margin: 2,
+      errorCorrectionLevel: 'M',
+      color: {
+        dark: '#111827',
+        light: '#ffffff'
+      }
+    })
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (active) setQrDataUrl('');
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, upiPaymentUrl]);
 
   if (!isOpen) return null;
 
@@ -69,9 +95,9 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
 
   const handleLaunchUpi = () => {
     sound.playClick();
-    const launched = unityAdsService.launchUpiPayment(UPI_PAYMENT_URL);
+    const launched = unityAdsService.launchUpiPayment(upiPaymentUrl);
     if (!launched) {
-      onToast('Open your UPI app & pay to 74098626@fam', 'info');
+      onToast(`Open your UPI app & pay ₹${premiumPrice} to ${UPGRADE_UPI_ID}`, 'info');
     }
   };
 
@@ -132,6 +158,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
     try {
       await submitUpgradeRequest({
         utrNumber: cleanUtr,
+        amount: premiumPrice,
         screenshotDataUrl,
         profile
       });
@@ -168,7 +195,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
                 Upgrade Ad-Free
               </h3>
               <p className="text-[11px] font-semibold" style={{ color: 'var(--text-muted)' }}>
-                Zero online ads permanently · ₹{UPGRADE_AMOUNT_INR} one-time
+                Zero ads permanently · ₹{premiumPrice} one-time
               </p>
             </div>
           </div>
@@ -201,7 +228,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
               Ad-Free Pass Active!
             </div>
             <p className="text-xs font-medium leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-              Your account is verified. You will never see ads during online matches or rematches.
+              Your account is verified. You will never see ads in online or offline matches.
             </p>
           </div>
         ) : !isLoggedIn ? (
@@ -273,7 +300,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
               </div>
             )}
 
-            {/* Step 1: FamPay QR & Instant UPI Pay */}
+            {/* Step 1: Live Generated FamPay QR & Instant UPI Pay */}
             <div
               className="p-4 rounded-2xl border-2 flex flex-col items-center gap-3"
               style={{
@@ -286,23 +313,28 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
                   Step 1 · Scan or Tap QR
                 </span>
                 <span className="font-display font-bold text-sm" style={{ color: 'var(--accent-primary)' }}>
-                  ₹{UPGRADE_AMOUNT_INR}
+                  ₹{premiumPrice}
                 </span>
               </div>
 
               <button
                 type="button"
                 onClick={handleLaunchUpi}
-                className="p-2 rounded-2xl bg-white border-2 shadow-sm cursor-pointer active:scale-95 transition-transform"
+                className="p-2.5 rounded-2xl bg-white border-2 shadow-sm cursor-pointer active:scale-95 transition-transform flex flex-col items-center justify-center"
                 style={{ borderColor: 'var(--border-subtle)' }}
-                aria-label="Tap to pay via FamPay UPI"
+                aria-label={`Tap to pay ₹${premiumPrice} via FamPay UPI`}
               >
-                <img
-                  src={FAMPAY_QR_SRC}
-                  alt="FamPay UPI QR Code"
-                  referrerPolicy="no-referrer"
-                  className="w-44 h-44 object-contain rounded-xl"
-                />
+                {qrDataUrl ? (
+                  <img
+                    src={qrDataUrl}
+                    alt={`FamPay UPI QR for ${UPGRADE_UPI_ID}`}
+                    className="w-44 h-44 object-contain rounded-lg"
+                  />
+                ) : (
+                  <div className="w-44 h-44 flex items-center justify-center text-xs font-bold text-slate-400">
+                    Generating QR...
+                  </div>
+                )}
               </button>
 
               <div className="w-full flex items-center justify-between gap-2 px-3 h-10 rounded-xl border" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}>
@@ -330,7 +362,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
                 }}
               >
                 <ExternalLink size={16} strokeWidth={2.6} />
-                <span>Pay ₹{UPGRADE_AMOUNT_INR} via UPI App</span>
+                <span>Pay ₹{premiumPrice} via UPI App</span>
               </button>
             </div>
 

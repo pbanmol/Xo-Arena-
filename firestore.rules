@@ -14,6 +14,12 @@ service cloud.firestore {
       return isRegisteredUser() && request.auth.token.email == 'pbanmol025@gmail.com';
     }
 
+    // Live app settings (e.g., Premium Ad-Free price) - public read, Admin write
+    match /app_config/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
     // Public read for registered user profiles & leaderboard
     // Users cannot self-escalate isPremium / adFree flags; only the verified Admin can toggle premium access
     match /users/{userId} {
@@ -37,7 +43,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Ad-Free Upgrade Payment Requests (users read/submit their own; single Admin reviews all)
+    // Ad-Free Upgrade Payment Requests (users read/submit their own; Admin reviews all)
     match /upgrade_requests/{userId} {
       allow read: if isAdmin() || (isRegisteredUser() && request.auth.uid == userId);
       allow create: if isRegisteredUser()

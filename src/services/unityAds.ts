@@ -3,9 +3,9 @@ import { storage } from './storage';
 export const UNITY_GAME_ID = '800553499';
 export const UNITY_PLACEMENT_ID = 'Rewarded_Android';
 export const UNITY_TEST_MODE = false;
-export const ONLINE_MATCHES_PER_AD = 5;
+export const MATCHES_PER_AD = 5;
 
-const STORAGE_KEY_ONLINE_COUNT = 'online_matches_since_ad';
+const STORAGE_KEY_MATCH_COUNT = 'total_matches_since_ad';
 
 export type SecurityBlockReason = '' | 'vpn' | 'private_dns' | 'both';
 
@@ -13,6 +13,7 @@ export interface UnityAdOutcome {
   shown: boolean;
   completed: boolean;
   blocked: boolean;
+  skippedOffline?: boolean;
   reason?: string;
   bridgeMissing?: boolean;
 }
@@ -40,33 +41,38 @@ declare global {
 
 class UnityAdsService {
   private lastFailedAttemptAt = 0;
-  private readonly RETRY_COOLDOWN_MS = 12000;
+  private readonly RETRY_COOLDOWN_MS = 10000;
 
-  getCompletedOnlineMatchesCount(): number {
-    const val = storage.get<number>(STORAGE_KEY_ONLINE_COUNT, 0);
+  getCompletedMatchesCount(): number {
+    const val = storage.get<number>(STORAGE_KEY_MATCH_COUNT, 0);
     return typeof val === 'number' && val >= 0 ? val : 0;
   }
 
-  recordOnlineMatchCompleted(isPremium: boolean = false): number {
+  recordMatchCompleted(isPremium: boolean = false): number {
     if (isPremium) {
       return 0;
     }
-    const next = this.getCompletedOnlineMatchesCount() + 1;
-    storage.set(STORAGE_KEY_ONLINE_COUNT, next);
+    const next = this.getCompletedMatchesCount() + 1;
+    storage.set(STORAGE_KEY_MATCH_COUNT, next);
     return next;
   }
 
-  isOnlineAdDue(isPremium: boolean = false): boolean {
+  isAdDue(isPremium: boolean = false): boolean {
     if (isPremium) return false;
-    return this.getCompletedOnlineMatchesCount() >= ONLINE_MATCHES_PER_AD;
+    return this.getCompletedMatchesCount() >= MATCHES_PER_AD;
   }
 
-  resetOnlineAdCounter(): void {
-    storage.set(STORAGE_KEY_ONLINE_COUNT, 0);
+  resetAdCounter(): void {
+    storage.set(STORAGE_KEY_MATCH_COUNT, 0);
   }
 
   isInRetryCooldown(): boolean {
     return Date.now() - this.lastFailedAttemptAt < this.RETRY_COOLDOWN_MS;
+  }
+
+  isDeviceOnline(): boolean {
+    if (typeof navigator === 'undefined') return true;
+    return navigator.onLine !== false;
   }
 
   isBridgeAvailable(): boolean {
@@ -146,6 +152,7 @@ class UnityAdsService {
 
   preloadAd(): void {
     if (typeof window === 'undefined') return;
+    if (!this.isDeviceOnline()) return;
     if (this.getSecurityBlockStatus().blocked) return;
     if (window.UnityAdsBridge?.loadRewardedAd) {
       try {
@@ -157,6 +164,16 @@ class UnityAdsService {
   }
 
   showRewardedAd(): Promise<UnityAdOutcome> {
+    if (!this.isDeviceOnline()) {
+      return Promise.resolve({
+        shown: false,
+        completed: false,
+        blocked: false,
+        skippedOffline: true,
+        reason: 'offline'
+      });
+    }
+
     const security = this.getSecurityBlockStatus();
     if (security.blocked) {
       return Promise.resolve({

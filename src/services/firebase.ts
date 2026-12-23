@@ -1439,7 +1439,7 @@ export function setupMatchPresenceAndWatchOpponent(
   const handleVisibility = () => {
     if (cleanedUp) return;
     if (document.hidden) {
-      // Never mark offline while watching a full-screen AdMob ad or waiting between rounds
+      // Never mark offline while watching a full-screen Unity ad or waiting between rounds
       if (isPaused()) return;
       if (hiddenTimer) clearTimeout(hiddenTimer);
       hiddenTimer = setTimeout(() => {
@@ -1913,12 +1913,134 @@ export function listenToLeaderboard(
  * =====================================================================
  */
 
-export const UPGRADE_UPI_ID = '74098626@fam';
-export const UPGRADE_AMOUNT_INR = 49;
+export const UPGRADE_UPI_ID = '7340986216@fam';
+export const DEFAULT_PREMIUM_PRICE_INR = 49;
+export const UPGRADE_AMOUNT_INR = DEFAULT_PREMIUM_PRICE_INR;
 const ADMIN_LOCK_TTL_MS = 45000;
+const ADMIN_PASS_SALT = 'xo_arena_admin_v1:';
+const ADMIN_PASS_SHA256 = 'ae38bcb0983f540143f05668c8dcef0faffd1bb39a024e51ebbb071fed5387dc';
+
+export function buildUpiPaymentUrl(amountInr: number = DEFAULT_PREMIUM_PRICE_INR): string {
+  const safeAmount = Math.max(1, Math.min(9999, Math.round(Number(amountInr) || DEFAULT_PREMIUM_PRICE_INR)));
+  return `upi://pay?pa=${encodeURIComponent(UPGRADE_UPI_ID)}&pn=${encodeURIComponent('XO Arena')}&am=${safeAmount}&cu=INR&tn=${encodeURIComponent('XO Arena Ad-Free Upgrade')}`;
+}
+
+export async function verifyAdminPassword(candidate: string): Promise<boolean> {
+  if (!candidate) return false;
+  try {
+    const encoder = new TextEncoder();
+    const data = encoder.encode(`${ADMIN_PASS_SALT}${candidate}`);
+    const digest = await crypto.subtle.digest('SHA-256', data);
+    const hex = Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+    return hex === ADMIN_PASS_SHA256;
+  } catch {
+    return false;
+  }
+}
+
+export function listenToPremiumPrice(
+  onPriceChange: (priceInr: number) => void
+): Unsubscribe {
+  const cached = Number(storage.get<number>('premium_price_inr', DEFAULT_PREMIUM_PRICE_INR));
+  if (cached >= 1 && cached <= 9999) {
+    onPriceChange(Math.round(cached));
+  }
+
+  let unsubFirestore: Unsubscribe = () => {};
+  let unsubRtdb: Unsubscribe = () => {};
+
+  const applyPrice = (raw: any) => {
+    const num = Math.round(Number(raw));
+    if (Number.isFinite(num) && num >= 1 && num <= 9999) {
+      storage.set('premium_price_inr', num);
+      onPriceChange(num);
+    }
+  };
+
+  try {
+    unsubFirestore = onSnapshot(
+      doc(db, 'app_config', 'settings'),
+      (snap) => {
+        if (snap.exists()) {
+          applyPrice(snap.data().premiumPriceINR);
+        }
+      },
+      () => {}
+    );
+  } catch {
+    // ignore
+  }
+
+  try {
+    unsubRtdb = onValue(
+      ref(rtdb, '/app_config/premiumPriceINR'),
+      (snap) => {
+        if (snap.exists()) {
+          applyPrice(snap.val());
+        }
+      },
+      () => {}
+    );
+  } catch {
+    // ignore
+  }
+
+  return () => {
+    unsubFirestore();
+    unsubRtdb();
+  };
+}
+
+export async function updatePremiumPriceINR(newPrice: number): Promise<number> {
+  const safePrice = Math.round(Number(newPrice));
+  if (!Number.isFinite(safePrice) || safePrice < 1 || safePrice > 9999) {
+    throw new Error('Enter a valid price between ₹1 and ₹9999.');
+  }
+
+  storage.set('premium_price_inr', safePrice);
+
+  let savedRemotely = false;
+  const errors: string[] = [];
+
+  try {
+    await setDoc(
+      doc(db, 'app_config', 'settings'),
+      {
+        premiumPriceINR: safePrice,
+        upiId: UPGRADE_UPI_ID,
+        updatedBy: auth.currentUser?.email || ADMIN_EMAIL,
+        updatedAt: serverTimestamp()
+      },
+      { merge: true }
+    );
+    savedRemotely = true;
+  } catch (e: any) {
+    errors.push(e?.message || 'Firestore blocked');
+  }
+
+  try {
+    await set(ref(rtdb, '/app_config'), {
+      premiumPriceINR: safePrice,
+      upiId: UPGRADE_UPI_ID,
+      updatedAt: Date.now()
+    });
+    savedRemotely = true;
+  } catch (e: any) {
+    errors.push(e?.message || 'RTDB blocked');
+  }
+
+  if (!savedRemotely && errors.length > 0) {
+    throw new Error('Sign in as Admin (pbanmol025@gmail.com) and publish Firebase Rules to sync live price.');
+  }
+
+  return safePrice;
+}
 
 export async function submitUpgradeRequest(params: {
   utrNumber: string;
+  amount: number;
   screenshotDataUrl?: string | null;
   profile: UserProfile;
 }): Promise<void> {
@@ -1936,6 +2058,8 @@ export async function submitUpgradeRequest(params: {
     throw new Error('Screenshot is too large. Please pick a smaller image.');
   }
 
+  const safeAmount = Math.max(1, Math.min(9999, Math.round(Number(params.amount) || DEFAULT_PREMIUM_PRICE_INR)));
+
   const reqRef = doc(db, 'upgrade_requests', user.uid);
   await setDoc(reqRef, {
     uid: user.uid,
@@ -1943,7 +2067,7 @@ export async function submitUpgradeRequest(params: {
     displayName: params.profile.displayName || user.displayName || 'Player',
     email: user.email || '',
     utrNumber: cleanUtr,
-    amount: UPGRADE_AMOUNT_INR,
+    amount: safeAmount,
     upiId: UPGRADE_UPI_ID,
     screenshotDataUrl: params.screenshotDataUrl || null,
     status: 'pending',
@@ -2161,4 +2285,74 @@ export async function reviewUpgradeRequest(
   }
 
   await batch.commit();
+}
+
+export function listenToAllRegisteredUsers(
+  onUpdate: (users: UserProfile[]) => void,
+  onError?: (err: any) => void
+): Unsubscribe {
+  const q = query(collection(db, 'users'), limit(100));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: UserProfile[] = [];
+      snapshot.forEach((docSnap) => {
+        const d = docSnap.data();
+        if (d && !d.isGuest && !d.isFake) {
+          list.push({
+            uid: docSnap.id,
+            numericUid: Number(d.numericUid || 0),
+            displayName: d.displayName || 'Player',
+            avatarUrl: d.avatarUrl || null,
+            avatarEmoji: d.avatarEmoji || '🤖',
+            isGuest: false,
+            xp: Number(d.xp || 0),
+            level: Number(d.level || 1),
+            wins: Number(d.wins || 0),
+            aiWins: Number(d.aiWins || 0),
+            losses: Number(d.losses || 0),
+            draws: Number(d.draws || 0),
+            matches: Number(d.matches || 0),
+            streak: Number(d.streak || 0),
+            bestStreak: Number(d.bestStreak || 0),
+            blockedUids: Array.isArray(d.blockedUids) ? d.blockedUids : [],
+            isPremium: Boolean(d.isPremium || d.adFree),
+            adFree: Boolean(d.adFree || d.isPremium)
+          });
+        }
+      });
+      list.sort((a, b) => (Number(a.numericUid) || 99999) - (Number(b.numericUid) || 99999));
+      onUpdate(list);
+    },
+    (err) => {
+      if (onError) onError(err);
+    }
+  );
+}
+
+export async function setUserPremiumStatus(
+  targetUid: string,
+  enablePremium: boolean
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!isAuthorizedAdminUser(user) || !user) {
+    throw new Error('Sign in with Admin account (pbanmol025@gmail.com) to update user status.');
+  }
+
+  const userRef = doc(db, 'users', targetUid);
+  await setDoc(
+    userRef,
+    {
+      isPremium: enablePremium,
+      adFree: enablePremium,
+      ...(enablePremium
+        ? {
+            premiumGrantedBy: user.email || ADMIN_EMAIL,
+            premiumGrantedAt: serverTimestamp()
+          }
+        : {}),
+      updatedAt: serverTimestamp()
+    },
+    { merge: true }
+  );
 }

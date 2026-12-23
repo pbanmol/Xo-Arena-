@@ -2,6 +2,10 @@
   "rules": {
     ".read": "auth != null",
     ".write": "auth != null",
+    "app_config": {
+      ".read": true,
+      ".write": "auth != null"
+    },
     "status": {
       "$uid": {
         ".read": "auth != null",
