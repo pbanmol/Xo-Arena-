@@ -1,7 +1,7 @@
 import React from 'react';
 import { AppTheme } from '../types/game';
 import { sound } from '../services/sound';
-import { Check, LogOut, Mail, Moon, Palette, RotateCcw, Smartphone, Sun, Volume2 } from 'lucide-react';
+import { Check, CheckCircle2, Crown, LogOut, Mail, Moon, Palette, RotateCcw, ShieldCheck, Smartphone, Sun, Volume2 } from 'lucide-react';
 
 interface SettingsScreenProps {
   currentTheme: AppTheme;
@@ -16,6 +16,11 @@ interface SettingsScreenProps {
   onSignOut: () => void;
   isLoggedIn: boolean;
   isGuest?: boolean;
+  isPremium?: boolean;
+  upgradeStatus?: 'pending' | 'approved' | 'rejected' | null;
+  onOpenUpgrade: () => void;
+  isAdmin?: boolean;
+  onOpenAdmin?: () => void;
 }
 
 const THEME_OPTIONS: {
@@ -46,10 +51,61 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onResetData,
   onSignOut,
   isLoggedIn,
-  isGuest
+  isGuest,
+  isPremium,
+  upgradeStatus,
+  onOpenUpgrade,
+  isAdmin,
+  onOpenAdmin
 }) => {
   return (
     <div className="flex flex-col gap-4 animate-in fade-in duration-200">
+      {/* Ad-Free Upgrade Card */}
+      <div className="card-3d rounded-[26px] p-4.5 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div
+            className="w-11 h-11 rounded-2xl flex items-center justify-center text-white flex-shrink-0"
+            style={{
+              background: isPremium
+                ? 'linear-gradient(135deg, #22c55e, #16a34a)'
+                : 'linear-gradient(135deg, #f59e0b, #ea580c)',
+              boxShadow: isPremium ? '0 4px 0 #15803d' : '0 4px 0 #b45309'
+            }}
+          >
+            {isPremium ? <CheckCircle2 size={21} strokeWidth={2.5} /> : <Crown size={21} strokeWidth={2.5} />}
+          </div>
+          <div className="min-w-0">
+            <div className="font-display font-bold text-sm truncate" style={{ color: 'var(--text-main)' }}>
+              {isPremium ? 'Ad-Free Pass Active' : 'Upgrade Ad-Free'}
+            </div>
+            <div className="text-[11px] font-medium truncate" style={{ color: 'var(--text-muted)' }}>
+              {isPremium
+                ? 'Zero ads in all online matches'
+                : upgradeStatus === 'pending'
+                ? 'Payment verification pending'
+                : 'Remove online ads permanently'}
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            sound.playClick();
+            onOpenUpgrade();
+          }}
+          className="h-10 px-3.5 rounded-xl btn-3d text-white font-display font-bold text-xs flex-shrink-0 cursor-pointer"
+          style={{
+            background: isPremium
+              ? 'linear-gradient(135deg, #22c55e, #16a34a)'
+              : 'linear-gradient(135deg, #f59e0b, #ea580c)',
+            ['--btn-ledge' as any]: isPremium ? '#15803d' : '#b45309'
+          }}
+        >
+          {isPremium ? 'Active' : upgradeStatus === 'pending' ? 'Status' : 'Upgrade'}
+        </button>
+      </div>
+
       {/* Appearance: Light / Dark Mode Instant Switcher + 6 Pro Themes */}
       <div className="card-3d rounded-[26px] p-4.5 flex flex-col gap-4">
         <div className="flex items-center justify-between gap-2">
@@ -222,6 +278,24 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
       {/* Support & Account */}
       <div className="card-3d rounded-[26px] p-4.5 flex flex-col gap-2.5">
+        {isAdmin && onOpenAdmin && (
+          <button
+            type="button"
+            onClick={() => {
+              sound.playClick();
+              onOpenAdmin();
+            }}
+            className="w-full h-11 rounded-2xl btn-3d text-white font-display font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+            style={{
+              background: 'linear-gradient(135deg, #0ea5e9, #2563eb)',
+              ['--btn-ledge' as any]: '#1d4ed8'
+            }}
+          >
+            <ShieldCheck size={17} strokeWidth={2.5} />
+            <span>Admin Panel · Verify Payments</span>
+          </button>
+        )}
+
         <a
           href="mailto:anmolpreetsingh47902@gmail.com?subject=XO%20Arena%20Support%20%2F%20Feedback&body=Hi%20PBX,%0A%0AI%20am%20reaching%20out%20regarding%20XO%20Arena..."
           onClick={() => sound.playClick()}

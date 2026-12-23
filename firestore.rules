@@ -10,10 +10,47 @@ service cloud.firestore {
       return request.auth != null && request.auth.token.firebase.sign_in_provider != 'anonymous';
     }
 
+    function isAdmin() {
+      return isRegisteredUser() && request.auth.token.email == 'pbanmol025@gmail.com';
+    }
+
     // Public read for registered user profiles & leaderboard
+    // Users cannot self-escalate isPremium / adFree flags; only the verified Admin can toggle premium access
     match /users/{userId} {
       allow read: if true;
-      allow write: if isRegisteredUser() && request.auth.uid == userId;
+      allow create: if isAdmin() || (
+        isRegisteredUser()
+        && request.auth.uid == userId
+        && (!('isPremium' in request.resource.data) || request.resource.data.isPremium == false)
+        && (!('adFree' in request.resource.data) || request.resource.data.adFree == false)
+      );
+      allow update: if isAdmin() || (
+        isRegisteredUser()
+        && request.auth.uid == userId
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'isPremium',
+          'adFree',
+          'premiumGrantedBy',
+          'premiumGrantedAt'
+        ])
+      );
+      allow delete: if isAdmin();
+    }
+
+    // Ad-Free Upgrade Payment Requests (users read/submit their own; single Admin reviews all)
+    match /upgrade_requests/{userId} {
+      allow read: if isAdmin() || (isRegisteredUser() && request.auth.uid == userId);
+      allow create: if isRegisteredUser()
+        && request.auth.uid == userId
+        && request.resource.data.uid == userId
+        && request.resource.data.status == 'pending';
+      allow update: if isAdmin() || (
+        isRegisteredUser()
+        && request.auth.uid == userId
+        && request.resource.data.uid == userId
+        && request.resource.data.status == 'pending'
+      );
+      allow delete: if isAdmin();
     }
 
     // Counters for sequential player UIDs (1, 2, 3...)

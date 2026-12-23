@@ -24,6 +24,25 @@ export interface UserProfile {
   streak: number;
   bestStreak: number;
   blockedUids: string[];
+  isPremium?: boolean;
+  adFree?: boolean;
+}
+
+export interface UpgradeRequest {
+  uid: string;
+  numericUid?: number;
+  displayName: string;
+  email: string;
+  utrNumber: string;
+  amount: number;
+  upiId: string;
+  screenshotDataUrl?: string | null;
+  status: 'pending' | 'approved' | 'rejected';
+  rejectionReason?: string;
+  reviewedBy?: string;
+  createdAt?: any;
+  updatedAt?: any;
+  reviewedAt?: any;
 }
 
 export interface MatchRecord {

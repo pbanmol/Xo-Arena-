@@ -37,7 +37,7 @@ import {
   onDisconnect,
   serverTimestamp as rtdbServerTimestamp
 } from 'firebase/database';
-import { Board, DirectChallenge, OnlineMatch, OnlinePlayer, Player, UserProfile } from '../types/game';
+import { Board, DirectChallenge, OnlineMatch, OnlinePlayer, Player, UpgradeRequest, UserProfile } from '../types/game';
 import { checkWinner } from './ai';
 import { storage, calculateLevelInfo } from './storage';
 
@@ -60,11 +60,17 @@ export const rtdb = getDatabase(app);
 // State tracking
 let presenceHeartbeat: any = null;
 
+export const ADMIN_EMAIL = 'pbanmol025@gmail.com';
 const OWNER_EMAILS = ['pbanmol025@gmail.com', 'anmolpreetsingh47902@gmail.com'];
 
 function isOwnerAccount(email?: string | null): boolean {
   if (!email) return false;
   return OWNER_EMAILS.includes(email.trim().toLowerCase());
+}
+
+export function isAuthorizedAdminUser(user?: User | null): boolean {
+  if (!user || user.isAnonymous || !user.email) return false;
+  return user.email.trim().toLowerCase() === ADMIN_EMAIL;
 }
 
 /**
@@ -398,7 +404,9 @@ export async function syncUserProfile(profile: UserProfile, isExplicitUpdate: bo
         level: levelCalc.level,
         streak: Number(profile.streak ?? data.streak ?? 0),
         bestStreak: Math.max(Number(profile.bestStreak || 0), Number(data.bestStreak || 0)),
-        blockedUids: Array.isArray(data.blockedUids) ? data.blockedUids : (profile.blockedUids || [])
+        blockedUids: Array.isArray(data.blockedUids) ? data.blockedUids : (profile.blockedUids || []),
+        isPremium: Boolean(data.isPremium || data.adFree || profile.isPremium || profile.adFree),
+        adFree: Boolean(data.adFree || data.isPremium || profile.adFree || profile.isPremium)
       };
 
       await setDoc(userRef, {
@@ -1897,4 +1905,260 @@ export function listenToLeaderboard(
       if (onError) onError(err);
     }
   );
+}
+
+/**
+ * =====================================================================
+ * AD-FREE UPGRADE & SINGLE-ADMIN VERIFICATION SYSTEM
+ * =====================================================================
+ */
+
+export const UPGRADE_UPI_ID = '74098626@fam';
+export const UPGRADE_AMOUNT_INR = 49;
+const ADMIN_LOCK_TTL_MS = 45000;
+
+export async function submitUpgradeRequest(params: {
+  utrNumber: string;
+  screenshotDataUrl?: string | null;
+  profile: UserProfile;
+}): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || user.isAnonymous) {
+    throw new Error('Please sign in with an account to upgrade.');
+  }
+
+  const cleanUtr = params.utrNumber.trim().replace(/\s+/g, '');
+  if (cleanUtr.length < 6 || cleanUtr.length > 32) {
+    throw new Error('Please enter a valid UTR / Transaction ID.');
+  }
+
+  if (params.screenshotDataUrl && params.screenshotDataUrl.length > 450000) {
+    throw new Error('Screenshot is too large. Please pick a smaller image.');
+  }
+
+  const reqRef = doc(db, 'upgrade_requests', user.uid);
+  await setDoc(reqRef, {
+    uid: user.uid,
+    numericUid: params.profile.numericUid || 1,
+    displayName: params.profile.displayName || user.displayName || 'Player',
+    email: user.email || '',
+    utrNumber: cleanUtr,
+    amount: UPGRADE_AMOUNT_INR,
+    upiId: UPGRADE_UPI_ID,
+    screenshotDataUrl: params.screenshotDataUrl || null,
+    status: 'pending',
+    rejectionReason: '',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  });
+}
+
+export function listenToMyUpgradeStatus(
+  uid: string,
+  onUpdate: (status: { isPremium: boolean; request: UpgradeRequest | null }) => void
+): Unsubscribe {
+  if (!uid || uid.startsWith('guest_')) {
+    return () => {};
+  }
+
+  let userPremium = false;
+  let latestReq: UpgradeRequest | null = null;
+
+  const emit = () => {
+    const reqApproved = latestReq?.status === 'approved';
+    onUpdate({
+      isPremium: Boolean(userPremium || reqApproved),
+      request: latestReq
+    });
+  };
+
+  const unsubUser = onSnapshot(
+    doc(db, 'users', uid),
+    (snap) => {
+      if (snap.exists()) {
+        const d = snap.data();
+        userPremium = Boolean(d.isPremium || d.adFree);
+      } else {
+        userPremium = false;
+      }
+      emit();
+    },
+    () => {}
+  );
+
+  const unsubReq = onSnapshot(
+    doc(db, 'upgrade_requests', uid),
+    (snap) => {
+      latestReq = snap.exists() ? (snap.data() as UpgradeRequest) : null;
+      emit();
+    },
+    () => {}
+  );
+
+  return () => {
+    unsubUser();
+    unsubReq();
+  };
+}
+
+export async function acquireAdminSessionLock(
+  sessionId: string
+): Promise<{ acquired: boolean; reason?: string }> {
+  const user = auth.currentUser;
+  if (!isAuthorizedAdminUser(user) || !user) {
+    return { acquired: false, reason: 'Access denied: Unauthorized account.' };
+  }
+
+  const lockRef = ref(rtdb, '/admin_lock');
+  try {
+    const snap = await get(lockRef);
+    const current = snap.val();
+    const now = Date.now();
+    if (
+      current &&
+      current.sessionId &&
+      current.sessionId !== sessionId &&
+      now - Number(current.updatedAt || 0) < ADMIN_LOCK_TTL_MS
+    ) {
+      return {
+        acquired: false,
+        reason: 'Another admin session is already active. Only one admin can be signed in at a time.'
+      };
+    }
+
+    await onDisconnect(lockRef).remove().catch(() => {});
+    await set(lockRef, {
+      uid: user.uid,
+      email: user.email,
+      sessionId,
+      updatedAt: now
+    });
+    return { acquired: true };
+  } catch {
+    return { acquired: true };
+  }
+}
+
+export async function refreshAdminSessionLock(sessionId: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!isAuthorizedAdminUser(user) || !user) return;
+  try {
+    const lockRef = ref(rtdb, '/admin_lock');
+    const snap = await get(lockRef);
+    const current = snap.val();
+    if (!current || current.sessionId === sessionId) {
+      await set(lockRef, {
+        uid: user.uid,
+        email: user.email,
+        sessionId,
+        updatedAt: Date.now()
+      });
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export async function releaseAdminSessionLock(sessionId: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!isAuthorizedAdminUser(user)) return;
+  try {
+    const lockRef = ref(rtdb, '/admin_lock');
+    const snap = await get(lockRef);
+    const current = snap.val();
+    if (current && current.sessionId === sessionId) {
+      await set(lockRef, null);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function listenToUpgradeRequests(
+  onUpdate: (requests: UpgradeRequest[]) => void,
+  onError?: (err: any) => void
+): Unsubscribe {
+  const user = auth.currentUser;
+  if (!isAuthorizedAdminUser(user)) {
+    if (onError) onError(new Error('Access Denied: Admin privileges required.'));
+    return () => {};
+  }
+
+  const reqQuery = query(collection(db, 'upgrade_requests'), orderBy('updatedAt', 'desc'), limit(100));
+  return onSnapshot(
+    reqQuery,
+    (snapshot) => {
+      const items: UpgradeRequest[] = [];
+      snapshot.forEach((docSnap) => {
+        items.push(docSnap.data() as UpgradeRequest);
+      });
+      onUpdate(items);
+    },
+    (err) => {
+      if (onError) onError(err);
+    }
+  );
+}
+
+export async function reviewUpgradeRequest(
+  targetUid: string,
+  decision: 'approved' | 'rejected',
+  rejectionReason?: string
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!isAuthorizedAdminUser(user) || !user) {
+    throw new Error('Access Denied: Unauthorized admin action.');
+  }
+
+  const reqRef = doc(db, 'upgrade_requests', targetUid);
+  const userRef = doc(db, 'users', targetUid);
+  const batch = writeBatch(db);
+
+  if (decision === 'approved') {
+    batch.set(
+      reqRef,
+      {
+        status: 'approved',
+        rejectionReason: '',
+        reviewedBy: user.email || ADMIN_EMAIL,
+        reviewedAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      },
+      { merge: true }
+    );
+    batch.set(
+      userRef,
+      {
+        isPremium: true,
+        adFree: true,
+        premiumGrantedBy: user.email || ADMIN_EMAIL,
+        premiumGrantedAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      },
+      { merge: true }
+    );
+  } else {
+    batch.set(
+      reqRef,
+      {
+        status: 'rejected',
+        rejectionReason: (rejectionReason || 'Payment details could not be verified.').trim(),
+        reviewedBy: user.email || ADMIN_EMAIL,
+        reviewedAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      },
+      { merge: true }
+    );
+    batch.set(
+      userRef,
+      {
+        isPremium: false,
+        adFree: false,
+        updatedAt: serverTimestamp()
+      },
+      { merge: true }
+    );
+  }
+
+  await batch.commit();
 }

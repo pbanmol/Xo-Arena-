@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { MatchRecord, UserProfile } from '../types/game';
 import { ACHIEVEMENTS, calculateLevelInfo } from '../services/storage';
 import { sound } from '../services/sound';
-import { Award, Camera, Check, Flame, History, Lock, LogIn, Trash2, Trophy } from 'lucide-react';
+import { Award, Camera, Check, CheckCircle2, Crown, Flame, History, Lock, LogIn, Trash2, Trophy } from 'lucide-react';
 
 interface ProfileScreenProps {
   profile: UserProfile;
@@ -13,6 +13,8 @@ interface ProfileScreenProps {
   onOpenAuth: () => void;
   isLoggedIn: boolean;
   email?: string | null;
+  upgradeStatus?: 'pending' | 'approved' | 'rejected' | null;
+  onOpenUpgrade?: () => void;
 }
 
 const EMOJI_AVATAR_LIST = [
@@ -29,7 +31,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onSaveProfile,
   onOpenAuth,
   isLoggedIn,
-  email
+  email,
+  upgradeStatus,
+  onOpenUpgrade
 }) => {
   const [subTab, setSubTab] = useState<'customize' | 'badges' | 'history'>('customize');
   const [displayName, setDisplayName] = useState(profile.displayName || '');
@@ -222,6 +226,32 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           >
             <LogIn size={17} strokeWidth={2.5} />
             <span>Sign In to Save Progress</span>
+          </button>
+        )}
+
+        {onOpenUpgrade && (
+          <button
+            type="button"
+            onClick={() => {
+              sound.playClick();
+              onOpenUpgrade();
+            }}
+            className="w-full h-11 rounded-2xl btn-3d text-white font-display font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+            style={{
+              background: profile.isPremium
+                ? 'linear-gradient(135deg, #22c55e, #16a34a)'
+                : 'linear-gradient(135deg, #f59e0b, #ea580c)',
+              ['--btn-ledge' as any]: profile.isPremium ? '#15803d' : '#b45309'
+            }}
+          >
+            {profile.isPremium ? <CheckCircle2 size={17} strokeWidth={2.5} /> : <Crown size={17} strokeWidth={2.5} />}
+            <span>
+              {profile.isPremium
+                ? 'Ad-Free Pass Active'
+                : upgradeStatus === 'pending'
+                ? 'Upgrade Verification Pending'
+                : 'Upgrade Ad-Free (No Ads)'}
+            </span>
           </button>
         )}
       </div>
