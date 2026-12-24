@@ -35,7 +35,7 @@ export const LocalSetupModal: React.FC<LocalSetupModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-black/68"
+      className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-[rgba(0,0,0,0.6)]"
       style={{
         paddingTop: 'max(1.5rem, env(safe-area-inset-top))',
         paddingBottom: 'max(1.5rem, env(safe-area-inset-bottom))',
@@ -45,7 +45,7 @@ export const LocalSetupModal: React.FC<LocalSetupModalProps> = ({
     >
       <form
         onSubmit={handleSubmit}
-        className="card-3d w-full max-w-sm mx-auto mt-6 sm:mt-14 p-6 flex flex-col items-center text-center relative animate-in zoom-in-95 duration-200"
+        className="card-3d w-full max-w-sm mx-auto mt-6 sm:mt-14 p-6 flex flex-col items-center text-center relative"
       >
         <button
           type="button"

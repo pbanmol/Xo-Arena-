@@ -187,9 +187,14 @@ export default function App() {
   const onlinePresenceUnsubRef = useRef<(() => void) | null>(null);
   const onlineMatchCutRef = useRef<boolean>(false);
   const moveInFlightRef = useRef<boolean>(false);
+  const tapLockRef = useRef<boolean>(false);
   const aiMoveTimerRef = useRef<any>(null);
+  const pendingPostMatchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   const lastIncomingChallengeIdRef = useRef<string | null>(null);
   const profileRef = useRef<UserProfile>(profile);
+  const boardRef = useRef<Board>(board);
+  const turnRef = useRef<Player>(currentTurn);
   const isGameOverRef = useRef<boolean>(isGameOver);
   const handleMatchEndedRef = useRef<
     (
@@ -205,6 +210,12 @@ export default function App() {
   useEffect(() => {
     profileRef.current = profile;
   }, [profile]);
+  useEffect(() => {
+    boardRef.current = board;
+  }, [board]);
+  useEffect(() => {
+    turnRef.current = currentTurn;
+  }, [currentTurn]);
   useEffect(() => {
     isGameOverRef.current = isGameOver;
   }, [isGameOver]);
@@ -359,7 +370,6 @@ export default function App() {
     }
 
     if (!unityAdsService.isBridgeAvailable()) {
-      addToast('Unity Ads run inside Android APK. Starting match...', 'info');
       unityAdsService.resetAdCounter();
       onProceed();
       return;
@@ -370,44 +380,66 @@ export default function App() {
       return;
     }
 
+    // Never block UI or open a blank container if an ad is not already pre-loaded
+    try {
+      if (!unityAdsService.isAdReady()) {
+        unityAdsService.preloadAd();
+        unityAdsService.resetAdCounter();
+        onProceed();
+        return;
+      }
+    } catch {
+      unityAdsService.resetAdCounter();
+      onProceed();
+      return;
+    }
+
     if (adInFlightRef.current) return;
     adInFlightRef.current = true;
     setResultModal((prev) => (prev.isOpen ? { isOpen: false, outcome: null, earnedXP: 0 } : prev));
 
-    unityAdsService
-      .showRewardedAd()
-      .then((outcome) => {
-        if (outcome.blocked) {
-          pendingBlockedActionRef.current = () => runWithOnlineAdGate(onProceed);
-          setVpnBlockState({
-            isOpen: true,
-            reason: (outcome.reason as SecurityBlockReason) || 'vpn'
-          });
-          return;
-        }
-        unityAdsService.resetAdCounter();
-        if (!outcome.shown && !outcome.skippedOffline) {
+    try {
+      unityAdsService
+        .showPreloadedAdIfReady()
+        .then((outcome) => {
+          if (outcome.blocked) {
+            pendingBlockedActionRef.current = () => runWithOnlineAdGate(onProceed);
+            setVpnBlockState({
+              isOpen: true,
+              reason: (outcome.reason as SecurityBlockReason) || 'vpn'
+            });
+            return;
+          }
+          unityAdsService.resetAdCounter();
+          if (!outcome.shown && !outcome.skippedOffline) {
+            unityAdsService.preloadAd();
+          }
+          onProceed();
+        })
+        .catch(() => {
+          unityAdsService.resetAdCounter();
           unityAdsService.preloadAd();
-        }
-        onProceed();
-      })
-      .catch(() => {
-        unityAdsService.resetAdCounter();
-        unityAdsService.preloadAd();
-        onProceed();
-      })
-      .finally(() => {
-        adInFlightRef.current = false;
-      });
+          onProceed();
+        })
+        .finally(() => {
+          adInFlightRef.current = false;
+        });
+    } catch {
+      adInFlightRef.current = false;
+      unityAdsService.resetAdCounter();
+      onProceed();
+    }
   };
 
   // Helper: Toast
   const addToast = (message: string, type: 'info' | 'success' | 'error' = 'info') => {
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2);
     setToasts((prev) => [...prev, { id, message, type }]);
-    setTimeout(() => {
+    const timerId = setTimeout(() => {
+      toastTimersRef.current.delete(timerId);
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 3200);
+    toastTimersRef.current.add(timerId);
   };
 
   const removeToast = (id: string) => {
@@ -433,7 +465,7 @@ export default function App() {
     storage.set('haptics', hapticsEnabled);
   }, [hapticsEnabled]);
 
-  // Cleanup active matchmaking / challenge / room waiters on unmount
+  // Cleanup active matchmaking / challenge / room waiters & timers on unmount
   useEffect(() => {
     return () => {
       if (matchmakingAbortRef.current) matchmakingAbortRef.current.cancelled = true;
@@ -445,6 +477,10 @@ export default function App() {
       if (aiMoveTimerRef.current) clearTimeout(aiMoveTimerRef.current);
       if (communityChatTimerRef.current) clearTimeout(communityChatTimerRef.current);
       if (communityTypingTimerRef.current) clearTimeout(communityTypingTimerRef.current);
+      if (pendingPostMatchTimerRef.current) clearTimeout(pendingPostMatchTimerRef.current);
+      toastTimersRef.current.forEach((timerId) => clearTimeout(timerId));
+      toastTimersRef.current.clear();
+      unityAdsService.cancelActiveRequest();
     };
   }, []);
 
@@ -772,6 +808,8 @@ export default function App() {
         prevOnlinePiecesRef.current = 0;
         completedRoundKeyRef.current = null;
         moveInFlightRef.current = false;
+        tapLockRef.current = false;
+        isGameOverRef.current = false;
         setRestartRequestedByMe(false);
         setWinningLine([]);
         setIsGameOver(false);
@@ -786,7 +824,9 @@ export default function App() {
       }
       prevOnlinePiecesRef.current = piecesCount;
 
-      // Update board & turn immediately
+      // Update board & turn refs and state immediately
+      boardRef.current = nextBoard;
+      turnRef.current = params.currentTurn;
       setBoard(nextBoard);
       setCurrentTurn(params.currentTurn);
       setWinningLine(params.winningLine || []);
@@ -794,6 +834,8 @@ export default function App() {
       // Match Completion or Active Rematch (guarded so dual RTDB+Firestore events NEVER double-count!)
       const roundKey = `${activeOnlineMatchId}_r${incomingRound}`;
       if (params.status === 'completed') {
+        isGameOverRef.current = true;
+        tapLockRef.current = true;
         setIsGameOver(true);
         if (completedRoundKeyRef.current !== roundKey) {
           completedRoundKeyRef.current = roundKey;
@@ -819,6 +861,8 @@ export default function App() {
         if (completedRoundKeyRef.current && completedRoundKeyRef.current !== roundKey) {
           completedRoundKeyRef.current = null;
         }
+        isGameOverRef.current = false;
+        tapLockRef.current = false;
         setIsGameOver(false);
         setWinningLine([]);
         setResultModal((prev) => (prev.isOpen ? { isOpen: false, outcome: null, earnedXP: 0 } : prev));
@@ -953,60 +997,101 @@ export default function App() {
     setOpponentTypingName(null);
   };
 
-  const startComputerMatch = () => {
-    runWithOnlineAdGate(() => {
-      cancelPendingAIMove();
-      cancelPendingCommunityChat();
-      setActiveCommunityOpponent(null);
-      setChatMessages([]);
-      setGameMode('computer');
-      setBoard(Array(9).fill(null));
+  const clearAllMatchTimers = useCallback(() => {
+    cancelPendingAIMove();
+    if (pendingPostMatchTimerRef.current) {
+      clearTimeout(pendingPostMatchTimerRef.current);
+      pendingPostMatchTimerRef.current = null;
+    }
+    unityAdsService.cancelActiveRequest();
+  }, []);
+
+  const resetGame = useCallback(
+    (options?: {
+      clearCommunityChat?: boolean;
+      clearScores?: boolean;
+      nextMode?: GameMode;
+      names?: { X: string; O: string };
+      tab?: TabScreen;
+    }) => {
+      clearAllMatchTimers();
+      if (options?.clearCommunityChat) {
+        cancelPendingCommunityChat();
+        setActiveCommunityOpponent(null);
+        setChatMessages([]);
+      }
+      const emptyBoard: Board = Array(9).fill(null);
+      boardRef.current = emptyBoard;
+      turnRef.current = 'X';
+      isGameOverRef.current = false;
+      tapLockRef.current = false;
+      moveInFlightRef.current = false;
+
+      if (options?.nextMode) setGameMode(options.nextMode);
+      setBoard(emptyBoard);
       setCurrentTurn('X');
       setWinningLine([]);
       setIsGameOver(false);
       setMoveHistory([]);
-      setPlayerNames({
-        X: profile.displayName || 'Player X',
-        O: 'XO Bot'
+      setRestartRequestedByMe(false);
+      setResultModal({ isOpen: false, outcome: null, earnedXP: 0 });
+      if (options?.names) setPlayerNames(options.names);
+      if (options?.clearScores) setScores({ X: 0, O: 0, draws: 0 });
+      if (options?.tab) setActiveTab(options.tab);
+    },
+    [clearAllMatchTimers]
+  );
+
+  const startComputerMatch = () => {
+    runWithOnlineAdGate(() => {
+      resetGame({
+        clearCommunityChat: true,
+        clearScores: true,
+        nextMode: 'computer',
+        names: {
+          X: profile.displayName || 'Player X',
+          O: 'XO Bot'
+        },
+        tab: 'arena'
       });
-      setScores({ X: 0, O: 0, draws: 0 });
-      setActiveTab('arena');
     });
   };
 
   const startLocalMatch = (nameX: string, nameO: string) => {
     runWithOnlineAdGate(() => {
-      cancelPendingAIMove();
-      cancelPendingCommunityChat();
-      setActiveCommunityOpponent(null);
-      setChatMessages([]);
-      setGameMode('local');
-      setBoard(Array(9).fill(null));
-      setCurrentTurn('X');
-      setWinningLine([]);
-      setIsGameOver(false);
-      setMoveHistory([]);
-      setPlayerNames({
-        X: nameX,
-        O: nameO
+      resetGame({
+        clearCommunityChat: true,
+        clearScores: true,
+        nextMode: 'local',
+        names: {
+          X: nameX,
+          O: nameO
+        },
+        tab: 'arena'
       });
-      setScores({ X: 0, O: 0, draws: 0 });
-      setActiveTab('arena');
     });
   };
 
   const handleCellClick = (index: number) => {
-    if (board[index] !== null || isGameOver) return;
+    // Synchronous guard prevents double-taps and overlapping AI/player moves
+    if (isGameOverRef.current || tapLockRef.current || isGameOver) return;
+    const liveBoard = boardRef.current;
+    const liveTurn = turnRef.current;
+    if (liveBoard[index] !== null) return;
 
     if (gameMode === 'online') {
-      if (!activeOnlineMatchId || !myOnlineSymbol || currentTurn !== myOnlineSymbol || moveInFlightRef.current) {
+      if (!activeOnlineMatchId || !myOnlineSymbol || liveTurn !== myOnlineSymbol || moveInFlightRef.current) {
         return;
       }
 
+      // Lock immediately so rapid double-taps cannot emit duplicate moves
+      tapLockRef.current = true;
+      moveInFlightRef.current = true;
+
       // 0ms Optimistic UI Update + Instant Loud Sound so tapping feels instantaneous!
-      const prevBoard = [...board];
-      const prevTurn = currentTurn;
-      const optimisticBoard = [...board];
+      const prevBoard = [...liveBoard];
+      const prevTurn = liveTurn;
+      const optimisticBoard = [...liveBoard];
       optimisticBoard[index] = myOnlineSymbol;
       const nextPieces = optimisticBoard.filter((c) => c !== null).length;
       const nextTurn: Player = myOnlineSymbol === 'X' ? 'O' : 'X';
@@ -1014,18 +1099,23 @@ export default function App() {
 
       sound.playMove(myOnlineSymbol);
       prevOnlinePiecesRef.current = nextPieces;
+      boardRef.current = optimisticBoard;
+      turnRef.current = nextTurn;
       setBoard(optimisticBoard);
       setCurrentTurn(nextTurn);
       if (optimisticOutcome) {
+        isGameOverRef.current = true;
         setWinningLine(optimisticOutcome.line);
         setIsGameOver(true);
       }
 
-      moveInFlightRef.current = true;
       makeOnlineMove(activeOnlineMatchId, index, myOnlineSymbol, prevBoard, onlineRoundRef.current)
         .catch(() => {
           // Roll back cleanly if network write fails
           prevOnlinePiecesRef.current = prevBoard.filter((c) => c !== null).length;
+          boardRef.current = prevBoard;
+          turnRef.current = prevTurn;
+          isGameOverRef.current = false;
           setBoard(prevBoard);
           setCurrentTurn(prevTurn);
           setWinningLine([]);
@@ -1034,22 +1124,29 @@ export default function App() {
         })
         .finally(() => {
           moveInFlightRef.current = false;
+          if (!isGameOverRef.current) {
+            tapLockRef.current = false;
+          }
         });
       return;
     }
 
     // Prevent human tapping during AI's thinking turn
-    if (gameMode === 'computer' && currentTurn !== 'X') return;
+    if (gameMode === 'computer' && liveTurn !== 'X') return;
+
+    tapLockRef.current = true;
 
     // Single Player or Local
-    const newBoard = [...board];
-    newBoard[index] = currentTurn;
-    sound.playMove(currentTurn);
+    const newBoard = [...liveBoard];
+    newBoard[index] = liveTurn;
+    boardRef.current = newBoard;
+    sound.playMove(liveTurn);
     setBoard(newBoard);
-    setMoveHistory((prev) => [...prev, { index, player: currentTurn }]);
+    setMoveHistory((prev) => [...prev, { index, player: liveTurn }]);
 
     const outcome = checkWinner(newBoard);
     if (outcome) {
+      isGameOverRef.current = true;
       setIsGameOver(true);
       setWinningLine(outcome.line);
       const won = outcome.winner === 'X';
@@ -1073,7 +1170,8 @@ export default function App() {
       return;
     }
 
-    const nextTurn = currentTurn === 'X' ? 'O' : 'X';
+    const nextTurn = liveTurn === 'X' ? 'O' : 'X';
+    turnRef.current = nextTurn;
     setCurrentTurn(nextTurn);
 
     // Opponent / AI Response move (natural human cadence for challenged players, snappy 260ms for XO Bot)
@@ -1084,21 +1182,30 @@ export default function App() {
         aiMoveTimerRef.current = null;
         executeAIMove(newBoard);
       }, delayMs);
+    } else {
+      tapLockRef.current = false;
     }
   };
 
   const executeAIMove = (currentBoard: Board) => {
+    if (isGameOverRef.current || turnRef.current !== 'O') return;
     const aiMoveIndex = getAIMove(currentBoard, aiDifficulty, 'O', 'X');
-    if (aiMoveIndex === -1) return;
+    if (aiMoveIndex === -1 || currentBoard[aiMoveIndex] !== null) {
+      tapLockRef.current = false;
+      return;
+    }
 
     const updatedBoard = [...currentBoard];
     updatedBoard[aiMoveIndex] = 'O';
+    boardRef.current = updatedBoard;
     sound.playMove('O');
     setBoard(updatedBoard);
     setMoveHistory((prev) => [...prev, { index: aiMoveIndex, player: 'O' }]);
 
     const outcome = checkWinner(updatedBoard);
     if (outcome) {
+      isGameOverRef.current = true;
+      tapLockRef.current = true;
       setIsGameOver(true);
       setWinningLine(outcome.line);
       const draw = outcome.winner === 'draw';
@@ -1109,6 +1216,8 @@ export default function App() {
         activeCommunityOpponent ? 'Online Challenge' : `AI (${aiDifficulty})`
       );
     } else {
+      turnRef.current = 'X';
+      tapLockRef.current = false;
       setCurrentTurn('X');
     }
   };
@@ -1121,23 +1230,24 @@ export default function App() {
     winnerNameOverride?: string,
     movesOverride?: number
   ) => {
-    // Sound & Haptic
-    if (result === 'win') {
-      sound.playWin();
-      haptics.trigger([50, 50, 100]);
-    } else if (result === 'loss') {
-      sound.playLoss();
-      haptics.trigger([80, 50, 80]);
-    } else if (result === 'draw') {
-      sound.playDraw();
-      haptics.trigger(60);
-    }
+    isGameOverRef.current = true;
+    tapLockRef.current = true;
+    cancelPendingAIMove();
 
     // Award XP
     let earnedXP = 15;
     if (result === 'win') earnedXP += 45;
     if (result === 'draw') earnedXP += 15;
     if (modeDescription.includes('Hard') || modeDescription.includes('hard')) earnedXP += 20;
+
+    // Show Result Modal SYNCHRONOUSLY (0ms delay, never blocked by ads, storage, or timers)
+    const movesCount = movesOverride ?? moveHistoryLenRef.current + 1;
+    setResultModal({
+      isOpen: true,
+      outcome: result,
+      winnerName: winnerNameOverride ?? (winner !== 'draw' ? playerNames[winner] : undefined),
+      earnedXP
+    });
 
     // Update Scores in Arena
     if (winner !== 'draw') {
@@ -1176,25 +1286,32 @@ export default function App() {
 
     setProfile(updatedProf);
 
-    // Show Result Modal immediately in the next frame for zero lag / zero white screen
-    const movesCount = movesOverride ?? moveHistoryLenRef.current + 1;
-    setResultModal({
-      isOpen: true,
-      outcome: result,
-      winnerName: winnerNameOverride ?? (winner !== 'draw' ? playerNames[winner] : undefined),
-      earnedXP
-    });
+    // Sound & Haptic
+    if (result === 'win') {
+      sound.playWin();
+      haptics.trigger([50, 50, 100]);
+    } else if (result === 'loss') {
+      sound.playLoss();
+      haptics.trigger([80, 50, 80]);
+    } else if (result === 'draw') {
+      sound.playDraw();
+      haptics.trigger(60);
+    }
 
-    // Defer disk/network/ad counter work cleanly off the match-end paint frame
+    // Defer disk/network/ad counter work cleanly off the match-end paint frame (tracked for cleanup)
     const activeUserSnapshot = currentUser;
     const oppName = opponentOverride || playerNames.O;
-    setTimeout(() => {
+    if (pendingPostMatchTimerRef.current) {
+      clearTimeout(pendingPostMatchTimerRef.current);
+    }
+    pendingPostMatchTimerRef.current = setTimeout(() => {
+      pendingPostMatchTimerRef.current = null;
       storage.saveProfile(updatedProf);
       if (activeUserSnapshot && !activeUserSnapshot.isAnonymous) {
         syncUserProfile(updatedProf);
       }
 
-      // Simple 5-Match Rule: Count EVERY completed match (online or offline) for non-Premium users
+      // Simple 5-Match Rule: Only increment counter here — NEVER show an ad before Result Modal
       if (!updatedProf.isPremium && !updatedProf.adFree) {
         unityAdsService.recordMatchCompleted(false);
       }
@@ -1246,23 +1363,28 @@ export default function App() {
       addToast('Undo is not permitted in online matches.', 'error');
       return;
     }
-    if (moveHistory.length === 0 || isGameOver) return;
+    if (moveHistory.length === 0 || isGameOverRef.current || isGameOver) return;
     cancelPendingAIMove();
+    tapLockRef.current = false;
 
     if (gameMode === 'computer') {
       // Undo both AI move and Player move
       if (moveHistory.length >= 2) {
         const lastTwo = moveHistory.slice(-2);
-        const newBoard = [...board];
+        const newBoard = [...boardRef.current];
         newBoard[lastTwo[0].index] = null;
         newBoard[lastTwo[1].index] = null;
+        boardRef.current = newBoard;
+        turnRef.current = 'X';
         setBoard(newBoard);
         setMoveHistory((prev) => prev.slice(0, -2));
         setCurrentTurn('X');
       } else if (moveHistory.length === 1) {
         const last = moveHistory[0];
-        const newBoard = [...board];
+        const newBoard = [...boardRef.current];
         newBoard[last.index] = null;
+        boardRef.current = newBoard;
+        turnRef.current = 'X';
         setBoard(newBoard);
         setMoveHistory([]);
         setCurrentTurn('X');
@@ -1270,8 +1392,10 @@ export default function App() {
     } else {
       // Local
       const last = moveHistory[moveHistory.length - 1];
-      const newBoard = [...board];
+      const newBoard = [...boardRef.current];
       newBoard[last.index] = null;
+      boardRef.current = newBoard;
+      turnRef.current = last.player;
       setBoard(newBoard);
       setMoveHistory((prev) => prev.slice(0, -1));
       setCurrentTurn(last.player);
@@ -1287,6 +1411,7 @@ export default function App() {
 
     const executeRestart = () => {
       if (gameMode === 'online' && activeOnlineMatchId && currentUser) {
+        clearAllMatchTimers();
         setResultModal({ isOpen: false, outcome: null, earnedXP: 0 });
         setRestartRequestedByMe(true);
         const matchIdSnapshot = activeOnlineMatchId;
@@ -1308,13 +1433,7 @@ export default function App() {
         return;
       }
 
-      cancelPendingAIMove();
-      setBoard(Array(9).fill(null));
-      setCurrentTurn('X');
-      setWinningLine([]);
-      setIsGameOver(false);
-      setMoveHistory([]);
-      setResultModal({ isOpen: false, outcome: null, earnedXP: 0 });
+      resetGame();
     };
 
     runWithOnlineAdGate(executeRestart);
@@ -1349,35 +1468,27 @@ export default function App() {
     setCreatedRoomCode(null);
   }, [currentUser]);
 
-  const enterOnlineArena = useCallback((matchId: string, symbol: Player, roomCode?: string) => {
-    cancelPendingAIMove();
-    cancelPendingCommunityChat();
-    completedRoundKeyRef.current = null;
-    prevOnlinePiecesRef.current = 0;
-    onlineRoundRef.current = 1;
-    onlineOpponentUidRef.current = null;
-    onlineMatchCutRef.current = false;
-    moveInFlightRef.current = false;
-    setBoard(Array(9).fill(null));
-    setCurrentTurn('X');
-    setWinningLine([]);
-    setIsGameOver(false);
-    setMoveHistory([]);
-    setScores({ X: 0, O: 0, draws: 0 });
-    setActiveCommunityOpponent(null);
-    setChatMessages([]);
-    setRestartRequestedByMe(false);
-    setResultModal({ isOpen: false, outcome: null, earnedXP: 0 });
-    setCurrentRoomCode(roomCode);
-    setMyOnlineSymbol(symbol);
-    setActiveOnlineMatchId(matchId);
-    setGameMode('online');
-    setActiveTab('arena');
-  }, []);
+  const enterOnlineArena = useCallback(
+    (matchId: string, symbol: Player, roomCode?: string) => {
+      completedRoundKeyRef.current = null;
+      prevOnlinePiecesRef.current = 0;
+      onlineRoundRef.current = 1;
+      onlineOpponentUidRef.current = null;
+      onlineMatchCutRef.current = false;
+      setCurrentRoomCode(roomCode);
+      setMyOnlineSymbol(symbol);
+      setActiveOnlineMatchId(matchId);
+      resetGame({
+        clearCommunityChat: true,
+        clearScores: true,
+        nextMode: 'online',
+        tab: 'arena'
+      });
+    },
+    [resetGame]
+  );
 
   const handleExitOnline = (notifyServer: boolean = true) => {
-    cancelPendingAIMove();
-    cancelPendingCommunityChat();
     if (onlinePresenceUnsubRef.current) {
       onlinePresenceUnsubRef.current();
       onlinePresenceUnsubRef.current = null;
@@ -1390,16 +1501,14 @@ export default function App() {
     onlineRoundRef.current = 1;
     onlineOpponentUidRef.current = null;
     onlineMatchCutRef.current = false;
-    moveInFlightRef.current = false;
     setActiveOnlineMatchId(null);
     setMyOnlineSymbol(undefined);
     setCurrentRoomCode(undefined);
-    setChatMessages([]);
-    setOpponentTypingName(null);
-    setRestartRequestedByMe(false);
-    setResultModal({ isOpen: false, outcome: null, earnedXP: 0 });
-    setGameMode('computer');
-    setActiveTab('online');
+    resetGame({
+      clearCommunityChat: true,
+      nextMode: 'computer',
+      tab: 'online'
+    });
   };
 
   // Keep latest handlers in refs so long-lived online match listeners never invoke stale closures
@@ -1869,7 +1978,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col max-w-lg mx-auto shadow-2xl relative select-none">
+    <div className="min-h-screen flex flex-col max-w-lg mx-auto relative select-none">
       {/* Toast notifications */}
       <ToastContainer toasts={toasts} onDismiss={removeToast} />
 
@@ -1903,7 +2012,7 @@ export default function App() {
                 navigator.clipboard.writeText(`rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    match /{document=**} {\n      allow read, write: if request.auth != null;\n    }\n  }\n}`);
                 addToast('Firebase Rules copied to clipboard!', 'success');
               }}
-              className="px-2.5 py-1 rounded-lg bg-amber-500 text-white font-bold text-[11px] shadow-sm transition-transform active:scale-95 cursor-pointer"
+              className="px-2.5 py-1 rounded-lg bg-amber-500 text-white font-bold text-[11px] cursor-pointer"
             >
               Copy Rules
             </button>
@@ -2133,8 +2242,11 @@ export default function App() {
 
       {/* In-App Confirmation Dialog */}
       {confirmDialog && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 animate-in fade-in duration-150">
-          <div className="card-3d w-full max-w-xs p-6 flex flex-col items-center text-center animate-in zoom-in-95 duration-200">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}
+        >
+          <div className="card-3d w-full max-w-xs p-6 flex flex-col items-center text-center">
             <h3 className="font-display font-bold text-xl" style={{ color: 'var(--text-main)' }}>
               {confirmDialog.title}
             </h3>
@@ -2161,7 +2273,7 @@ export default function App() {
                 className="btn-3d flex-1 py-2.5 text-xs font-display font-bold"
                 style={{
                   background: 'linear-gradient(180deg, #f43f5e, #e11d48)',
-                  boxShadow: '0 4px 0 #9f1239'
+                  borderBottom: '4px solid #9f1239'
                 }}
               >
                 {confirmDialog.confirmLabel}

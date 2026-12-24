@@ -112,7 +112,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     <div
       data-auth-modal="true"
       className={`fixed inset-0 z-50 overflow-y-auto overscroll-contain ${
-        isEntryGate ? 'bg-[var(--bg-base)]' : 'bg-black/68'
+        isEntryGate ? 'bg-[var(--bg-base)]' : 'bg-[rgba(0,0,0,0.6)]'
       }`}
       onFocusCapture={(e) => {
         const target = e.target as HTMLElement | null;
@@ -160,16 +160,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
             <div className="relative">
               <div
-                className="absolute -inset-1.5 rounded-[22px] opacity-30 blur-md pointer-events-none"
-                style={{
-                  background: 'linear-gradient(135deg, var(--accent-primary), var(--accent-secondary))'
-                }}
-              />
-              <div
                 className="relative w-16 h-16 rounded-2xl p-[3px]"
                 style={{
                   background: 'linear-gradient(135deg, var(--accent-primary), var(--accent-secondary))',
-                  boxShadow: '0 5px 0 var(--accent-primary-dark)'
+                  borderBottom: '4px solid var(--accent-primary-dark)'
                 }}
               >
                 <img

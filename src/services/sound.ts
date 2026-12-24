@@ -6,12 +6,20 @@ class SoundEngine {
 
   constructor() {
     if (typeof window !== 'undefined') {
+      const detach = () => {
+        window.removeEventListener('touchstart', unlockHandler);
+        window.removeEventListener('pointerdown', unlockHandler);
+        window.removeEventListener('click', unlockHandler);
+      };
       const unlockHandler = () => {
         this.unlock();
+        if (this.unlocked && this.ctx && this.ctx.state === 'running') {
+          detach();
+        }
       };
-      window.addEventListener('touchstart', unlockHandler, { passive: true, once: false });
-      window.addEventListener('pointerdown', unlockHandler, { passive: true, once: false });
-      window.addEventListener('click', unlockHandler, { passive: true, once: false });
+      window.addEventListener('touchstart', unlockHandler, { passive: true });
+      window.addEventListener('pointerdown', unlockHandler, { passive: true });
+      window.addEventListener('click', unlockHandler, { passive: true });
     }
   }
 

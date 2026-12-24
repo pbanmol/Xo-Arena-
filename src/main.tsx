@@ -47,7 +47,7 @@ class AppErrorBoundary extends React.Component<
           style={{ backgroundColor: 'var(--bg-base)', color: 'var(--text-main)' }}
         >
           <div
-            className="w-full max-w-sm rounded-3xl border p-6 shadow-xl flex flex-col items-center gap-3"
+            className="w-full max-w-sm rounded-3xl border p-6 flex flex-col items-center gap-3"
             style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
           >
             <div className="text-4xl">⚠️</div>

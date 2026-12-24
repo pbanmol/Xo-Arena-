@@ -22,7 +22,7 @@ export const ToastContainer: React.FC<ToastProps> = ({ toasts, onDismiss }) => {
         <div
           key={t.id}
           onClick={() => onDismiss(t.id)}
-          className={`pointer-events-auto cursor-pointer px-4 py-3 rounded-2xl shadow-lg border-2 flex items-center gap-2.5 text-xs font-bold transition-transform ${
+          className={`pointer-events-auto cursor-pointer px-4 py-3 rounded-2xl border-2 flex items-center gap-2.5 text-xs font-bold ${
             t.type === 'error'
               ? 'bg-rose-600 border-rose-400 text-white'
               : t.type === 'success'

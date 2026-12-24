@@ -207,95 +207,100 @@ public class MainActivity extends BridgeActivity {
     // =====================================================================
 
     private void initializeUnityAdsSdk() {
-        if (unitySdkInitialized || unitySdkInitializing || isVpnOrDnsActive()) return;
-        if (!UnityAds.isSupported()) {
-            Log.w(TAG, "Unity Ads is not supported on this device.");
-            return;
-        }
+        try {
+            if (unitySdkInitialized || unitySdkInitializing || isVpnOrDnsActive()) return;
+            if (!UnityAds.isSupported()) {
+                Log.w(TAG, "Unity Ads is not supported on this device.");
+                return;
+            }
 
-        unitySdkInitializing = true;
-        UnityAds.initialize(
-            getApplicationContext(),
-            UNITY_GAME_ID,
-            UNITY_TEST_MODE,
-            new IUnityAdsInitializationListener() {
+            unitySdkInitializing = true;
+            UnityAds.initialize(
+                getApplicationContext(),
+                UNITY_GAME_ID,
+                UNITY_TEST_MODE,
+                new IUnityAdsInitializationListener() {
+                    @Override
+                    public void onInitializationComplete() {
+                        mainHandler.post(() -> {
+                            unitySdkInitializing = false;
+                            unitySdkInitialized = true;
+                            Log.d(TAG, "Unity Ads SDK initialized.");
+                            if (!isVpnOrDnsActive()) {
+                                loadUnityRewardedAd();
+                            }
+                        });
+                    }
+
+                    @Override
+                    public void onInitializationFailed(UnityAds.UnityAdsInitializationError error, String message) {
+                        mainHandler.post(() -> {
+                            unitySdkInitializing = false;
+                            unitySdkInitialized = false;
+                            Log.e(TAG, "Unity Ads init failed: " + error + " - " + message);
+                            if (pendingAdRequestId != null) {
+                                String reqId = pendingAdRequestId;
+                                pendingAdRequestId = null;
+                                cancelAdTimeout();
+                                dispatchUnityAdEvent(reqId, "failed", message != null ? message : "init_failed");
+                            }
+                        });
+                    }
+                }
+            );
+        } catch (Exception e) {
+            unitySdkInitializing = false;
+            Log.w(TAG, "Unity Ads init exception", e);
+        }
+    }
+
+    private void loadUnityRewardedAd() {
+        try {
+            if (isVpnOrDnsActive()) {
+                unityAdLoaded = false;
+                return;
+            }
+            if (!unitySdkInitialized) {
+                initializeUnityAdsSdk();
+                return;
+            }
+            if (unityAdLoading || unityAdLoaded) return;
+
+            unityAdLoading = true;
+            UnityAds.load(UNITY_PLACEMENT_ID, new UnityAdsLoadOptions(), new IUnityAdsLoadListener() {
                 @Override
-                public void onInitializationComplete() {
+                public void onUnityAdsAdLoaded(String placementId) {
                     mainHandler.post(() -> {
-                        unitySdkInitializing = false;
-                        unitySdkInitialized = true;
-                        Log.d(TAG, "Unity Ads SDK initialized.");
-                        if (!isVpnOrDnsActive()) {
-                            loadUnityRewardedAd();
-                        }
+                        unityAdLoading = false;
+                        unityAdLoaded = true;
+                        Log.d(TAG, "Unity Ad loaded: " + placementId);
                     });
                 }
 
                 @Override
-                public void onInitializationFailed(UnityAds.UnityAdsInitializationError error, String message) {
+                public void onUnityAdsFailedToLoad(
+                    String placementId,
+                    UnityAds.UnityAdsLoadError error,
+                    String message
+                ) {
                     mainHandler.post(() -> {
-                        unitySdkInitializing = false;
-                        unitySdkInitialized = false;
-                        Log.e(TAG, "Unity Ads init failed: " + error + " - " + message);
+                        unityAdLoading = false;
+                        unityAdLoaded = false;
+                        Log.w(TAG, "Unity Ad load failed [" + error + "]: " + message);
                         if (pendingAdRequestId != null) {
                             String reqId = pendingAdRequestId;
                             pendingAdRequestId = null;
                             cancelAdTimeout();
-                            dispatchUnityAdEvent(reqId, "failed", message != null ? message : "init_failed");
+                            dispatchUnityAdEvent(reqId, "failed", message != null ? message : "load_failed");
                         }
                     });
                 }
-            }
-        );
-    }
-
-    private void loadUnityRewardedAd() {
-        if (isVpnOrDnsActive()) {
+            });
+        } catch (Exception e) {
+            unityAdLoading = false;
             unityAdLoaded = false;
-            return;
+            Log.w(TAG, "Unity Ad load exception", e);
         }
-        if (!unitySdkInitialized) {
-            initializeUnityAdsSdk();
-            return;
-        }
-        if (unityAdLoading || unityAdLoaded) return;
-
-        unityAdLoading = true;
-        UnityAds.load(UNITY_PLACEMENT_ID, new UnityAdsLoadOptions(), new IUnityAdsLoadListener() {
-            @Override
-            public void onUnityAdsAdLoaded(String placementId) {
-                mainHandler.post(() -> {
-                    unityAdLoading = false;
-                    unityAdLoaded = true;
-                    Log.d(TAG, "Unity Ad loaded: " + placementId);
-                    if (pendingAdRequestId != null && !unityAdShowing) {
-                        String reqId = pendingAdRequestId;
-                        pendingAdRequestId = null;
-                        cancelAdTimeout();
-                        presentUnityRewardedAd(reqId);
-                    }
-                });
-            }
-
-            @Override
-            public void onUnityAdsFailedToLoad(
-                String placementId,
-                UnityAds.UnityAdsLoadError error,
-                String message
-            ) {
-                mainHandler.post(() -> {
-                    unityAdLoading = false;
-                    unityAdLoaded = false;
-                    Log.w(TAG, "Unity Ad load failed [" + error + "]: " + message);
-                    if (pendingAdRequestId != null) {
-                        String reqId = pendingAdRequestId;
-                        pendingAdRequestId = null;
-                        cancelAdTimeout();
-                        dispatchUnityAdEvent(reqId, "failed", message != null ? message : "load_failed");
-                    }
-                });
-            }
-        });
     }
 
     private void presentUnityRewardedAd(final String requestId) {
@@ -313,51 +318,58 @@ public class MainActivity extends BridgeActivity {
         unityAdShowing = true;
         activeAdRequestId = requestId;
 
-        UnityAds.show(MainActivity.this, UNITY_PLACEMENT_ID, new UnityAdsShowOptions(), new IUnityAdsShowListener() {
-            @Override
-            public void onUnityAdsShowStart(String placementId) {
-                Log.d(TAG, "Unity Ad show started: " + placementId);
-            }
+        try {
+            UnityAds.show(MainActivity.this, UNITY_PLACEMENT_ID, new UnityAdsShowOptions(), new IUnityAdsShowListener() {
+                @Override
+                public void onUnityAdsShowStart(String placementId) {
+                    Log.d(TAG, "Unity Ad show started: " + placementId);
+                }
 
-            @Override
-            public void onUnityAdsShowClick(String placementId) {
-                Log.d(TAG, "Unity Ad clicked: " + placementId);
-            }
+                @Override
+                public void onUnityAdsShowClick(String placementId) {
+                    Log.d(TAG, "Unity Ad clicked: " + placementId);
+                }
 
-            @Override
-            public void onUnityAdsShowComplete(String placementId, UnityAds.UnityAdsShowCompletionState state) {
-                mainHandler.post(() -> {
-                    unityAdShowing = false;
-                    String reqId = activeAdRequestId != null ? activeAdRequestId : requestId;
-                    activeAdRequestId = null;
-                    String status = (state == UnityAds.UnityAdsShowCompletionState.COMPLETED)
-                        ? "completed"
-                        : "skipped";
-                    dispatchUnityAdEvent(reqId, status, state != null ? state.name() : "COMPLETED");
-                    if (!isVpnOrDnsActive()) {
-                        loadUnityRewardedAd();
-                    }
-                });
-            }
+                @Override
+                public void onUnityAdsShowComplete(String placementId, UnityAds.UnityAdsShowCompletionState state) {
+                    mainHandler.post(() -> {
+                        unityAdShowing = false;
+                        String reqId = activeAdRequestId != null ? activeAdRequestId : requestId;
+                        activeAdRequestId = null;
+                        String status = (state == UnityAds.UnityAdsShowCompletionState.COMPLETED)
+                            ? "completed"
+                            : "skipped";
+                        dispatchUnityAdEvent(reqId, status, state != null ? state.name() : "COMPLETED");
+                        if (!isVpnOrDnsActive()) {
+                            loadUnityRewardedAd();
+                        }
+                    });
+                }
 
-            @Override
-            public void onUnityAdsShowFailure(
-                String placementId,
-                UnityAds.UnityAdsShowError error,
-                String message
-            ) {
-                mainHandler.post(() -> {
-                    unityAdShowing = false;
-                    String reqId = activeAdRequestId != null ? activeAdRequestId : requestId;
-                    activeAdRequestId = null;
-                    Log.w(TAG, "Unity Ad show failure [" + error + "]: " + message);
-                    dispatchUnityAdEvent(reqId, "failed", message != null ? message : "show_failed");
-                    if (!isVpnOrDnsActive()) {
-                        loadUnityRewardedAd();
-                    }
-                });
-            }
-        });
+                @Override
+                public void onUnityAdsShowFailure(
+                    String placementId,
+                    UnityAds.UnityAdsShowError error,
+                    String message
+                ) {
+                    mainHandler.post(() -> {
+                        unityAdShowing = false;
+                        String reqId = activeAdRequestId != null ? activeAdRequestId : requestId;
+                        activeAdRequestId = null;
+                        Log.w(TAG, "Unity Ad show failure [" + error + "]: " + message);
+                        dispatchUnityAdEvent(reqId, "failed", message != null ? message : "show_failed");
+                        if (!isVpnOrDnsActive()) {
+                            loadUnityRewardedAd();
+                        }
+                    });
+                }
+            });
+        } catch (Exception e) {
+            unityAdShowing = false;
+            activeAdRequestId = null;
+            Log.w(TAG, "Unity Ad show exception", e);
+            dispatchUnityAdEvent(requestId, "failed", "show_exception");
+        }
     }
 
     private void cancelAdTimeout() {
@@ -438,15 +450,8 @@ public class MainActivity extends BridgeActivity {
                     return;
                 }
 
-                pendingAdRequestId = requestId;
-                cancelAdTimeout();
-                adWaitTimeoutRunnable = () -> {
-                    if (pendingAdRequestId != null && pendingAdRequestId.equals(requestId)) {
-                        pendingAdRequestId = null;
-                        dispatchUnityAdEvent(requestId, "failed", "timeout");
-                    }
-                };
-                mainHandler.postDelayed(adWaitTimeoutRunnable, AD_WAIT_TIMEOUT_MS);
+                // Fail fast so WebView never stalls or shows a blank screen while loading
+                dispatchUnityAdEvent(requestId, "failed", "not_ready");
                 loadUnityRewardedAd();
             });
         }

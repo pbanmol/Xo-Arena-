@@ -1,5 +1,4 @@
-import React, { useEffect } from 'react';
-import confetti from 'canvas-confetti';
+import React from 'react';
 import { sound } from '../services/sound';
 import { RotateCcw, Sparkles, X } from 'lucide-react';
 
@@ -20,61 +19,23 @@ export const ResultModal: React.FC<ResultModalProps> = React.memo(({
   onPlayAgain,
   onClose
 }) => {
-  useEffect(() => {
-    if (!isOpen || outcome !== 'win') return;
-
-    // Defer lightweight confetti slightly off the modal paint frame to prevent WebView white flash/stall
-    let rafId: number | null = null;
-    const timer = setTimeout(() => {
-      rafId = requestAnimationFrame(() => {
-        try {
-          confetti({
-            particleCount: 26,
-            spread: 60,
-            startVelocity: 32,
-            origin: { y: 0.6 },
-            disableForReducedMotion: true
-          });
-        } catch {
-          // ignore
-        }
-      });
-    }, 140);
-
-    return () => {
-      clearTimeout(timer);
-      if (rafId !== null) cancelAnimationFrame(rafId);
-      try {
-        confetti.reset();
-      } catch {
-        // ignore
-      }
-    };
-  }, [isOpen, outcome]);
-
   if (!isOpen || !outcome) return null;
 
   const isWin = outcome === 'win';
   const isLoss = outcome === 'loss';
 
   const emblemStyle: React.CSSProperties = isWin
-    ? {
-        background: 'linear-gradient(145deg, #fbbf24, #f59e0b)',
-        boxShadow: '0 5px 0 #b45309'
-      }
+    ? { backgroundColor: '#f59e0b', borderBottom: '4px solid #b45309' }
     : isLoss
-    ? {
-        background: 'linear-gradient(145deg, #e11d48, #9f1239)',
-        boxShadow: '0 5px 0 #881337'
-      }
-    : {
-        background: 'linear-gradient(145deg, #0ea5e9, #0284c7)',
-        boxShadow: '0 5px 0 #0369a1'
-      };
+    ? { backgroundColor: '#e11d48', borderBottom: '4px solid #9f1239' }
+    : { backgroundColor: '#0284c7', borderBottom: '4px solid #0369a1' };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/68">
-      <div className="card-3d w-full max-w-xs p-6 flex flex-col items-center text-center relative piece-pop">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}
+    >
+      <div className="card-3d w-full max-w-xs p-6 flex flex-col items-center text-center relative">
         <button
           type="button"
           onClick={() => {
@@ -82,7 +43,7 @@ export const ResultModal: React.FC<ResultModalProps> = React.memo(({
             onClose();
           }}
           aria-label="Cancel"
-          className="absolute top-3 right-3 w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer active:scale-90 transition-transform"
+          className="absolute top-3 right-3 w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer"
           style={{
             backgroundColor: 'var(--bg-surface-elevated)',
             color: 'var(--text-muted)'
@@ -91,7 +52,6 @@ export const ResultModal: React.FC<ResultModalProps> = React.memo(({
           <X className="w-4 h-4" strokeWidth={2.8} />
         </button>
 
-        {/* Crisp One-Shot 3D Emoji Emblem (no infinite bounce/pulse GPU thrash) */}
         <div
           className="w-20 h-20 rounded-3xl flex items-center justify-center text-4xl mb-4"
           style={emblemStyle}
@@ -114,7 +74,6 @@ export const ResultModal: React.FC<ResultModalProps> = React.memo(({
             : 'Stalemate handshake draw between players.'}
         </p>
 
-        {/* XP Reward Highlight */}
         <div
           className="mt-4 mb-5 px-4 py-2 rounded-2xl border-2 flex items-center gap-2 font-display font-bold text-base tabular-nums"
           style={{
@@ -127,7 +86,6 @@ export const ResultModal: React.FC<ResultModalProps> = React.memo(({
           <span>+{earnedXP} XP Earned</span>
         </div>
 
-        {/* Play Again (3D Button) & Cancel */}
         <div className="flex flex-col w-full gap-2.5">
           <button
             type="button"

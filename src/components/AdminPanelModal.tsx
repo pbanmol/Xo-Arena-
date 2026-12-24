@@ -334,9 +334,9 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/68">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>
       <div
-        className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-t-[32px] sm:rounded-[32px] p-5 flex flex-col gap-3.5 border-2 shadow-xl piece-pop"
+        className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-t-[32px] sm:rounded-[32px] p-5 flex flex-col gap-3.5 border-2"
         style={{
           backgroundColor: 'var(--bg-card)',
           borderColor: 'var(--border-subtle)'

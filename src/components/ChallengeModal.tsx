@@ -17,22 +17,21 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
   if (!challenge) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/68">
-      <div className="card-3d w-full max-w-xs p-6 flex flex-col items-center text-center piece-pop">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>
+      <div className="card-3d w-full max-w-xs p-6 flex flex-col items-center text-center">
         {/* Opponent Avatar Medallion */}
         <div className="relative mb-3">
           <div
-            className="w-20 h-20 rounded-3xl border-2 flex items-center justify-center text-4xl piece-pop"
+            className="w-20 h-20 rounded-3xl border-2 flex items-center justify-center text-4xl"
             style={{
               backgroundColor: 'var(--bg-surface-elevated)',
-              borderColor: 'var(--accent-primary)',
-              boxShadow: '0 6px 0 var(--border-strong)'
+              borderColor: 'var(--accent-primary)'
             }}
           >
             {challenge.senderAvatarEmoji || '⚔️'}
           </div>
           <div
-            className="absolute -bottom-1.5 -right-1.5 w-8 h-8 rounded-xl flex items-center justify-center text-white shadow-md"
+            className="absolute -bottom-1.5 -right-1.5 w-8 h-8 rounded-xl flex items-center justify-center text-white"
             style={{ backgroundColor: 'var(--accent-primary)' }}
           >
             <Swords className="w-4 h-4" strokeWidth={2.6} />
@@ -83,8 +82,8 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
             }}
             className="btn-3d flex-1 py-3 text-sm font-display font-bold"
             style={{
-              background: 'linear-gradient(180deg, #22c55e, #16a34a)',
-              boxShadow: '0 5px 0 #15803d, 0 10px 20px -6px rgba(22,163,74,0.45)'
+              backgroundColor: '#16a34a',
+              borderBottom: '4px solid #15803d'
             }}
           >
             <Check className="w-5 h-5" strokeWidth={2.8} />
