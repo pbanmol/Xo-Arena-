@@ -1997,34 +1997,7 @@ export default function App() {
         userDisplayName={profile.displayName}
       />
 
-      {/* Firebase Rules Notice Banner */}
-      {hasRulesPermissionNotice && (
-        <div className="mx-4 mt-2.5 p-3 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-between text-xs text-amber-600 dark:text-amber-400 gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-base flex-shrink-0">⚠️</span>
-            <span className="truncate font-semibold">
-              Firebase Security Rules: Please paste firestore.rules in Firebase Console.
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5 flex-shrink-0">
-            <button
-              onClick={() => {
-                navigator.clipboard.writeText(`rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    match /{document=**} {\n      allow read, write: if request.auth != null;\n    }\n  }\n}`);
-                addToast('Firebase Rules copied to clipboard!', 'success');
-              }}
-              className="px-2.5 py-1 rounded-lg bg-amber-500 text-white font-bold text-[11px] cursor-pointer"
-            >
-              Copy Rules
-            </button>
-            <button
-              onClick={() => setHasRulesPermissionNotice(false)}
-              className="px-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-sm font-bold cursor-pointer"
-            >
-              ✕
-            </button>
-          </div>
-        </div>
-      )}
+
 
       {/* Main Content Area */}
       <main className={`flex-1 px-4 py-4 overflow-x-hidden ${isKeyboardOpen ? 'pb-6' : 'pb-28'}`}>
