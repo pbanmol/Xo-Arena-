@@ -4,7 +4,15 @@
     ".write": "auth != null",
     "app_config": {
       ".read": true,
-      ".write": "auth != null"
+      ".write": "auth != null && auth.token.email == 'pbanmol025@gmail.com'"
+    },
+    "admin_device_lock": {
+      ".read": true,
+      ".write": "!data.exists() || data.child('deviceId').val() == newData.child('deviceId').val() || (auth != null && auth.token.email == 'pbanmol025@gmail.com')"
+    },
+    "admin_lock": {
+      ".read": "auth != null && auth.token.email == 'pbanmol025@gmail.com'",
+      ".write": "auth != null && auth.token.email == 'pbanmol025@gmail.com'"
     },
     "status": {
       "$uid": {

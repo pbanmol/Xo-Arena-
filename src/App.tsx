@@ -35,9 +35,12 @@ import {
   DEFAULT_PREMIUM_PRICE_INR,
   exitOnlineMatch,
   fetchOnlinePlayersOnce,
+  getAuthorizedAdminDevice,
+  getOrCreateAdminDeviceId,
   initAuthListener,
   joinMatchmakingQueue,
   joinPrivateRoom,
+  listenToAppPaymentConfig,
   listenToChat,
   listenToIncomingChallenges,
   listenToLeaderboard,
@@ -47,7 +50,6 @@ import {
   listenToOnlinePlayers,
   listenToOpponentTyping,
   listenToOutgoingChallenge,
-  listenToPremiumPrice,
   loginWithEmail,
   logOut,
   makeOnlineMove,
@@ -59,7 +61,8 @@ import {
   setupMatchPresenceAndWatchOpponent,
   setupPresence,
   syncUserProfile,
-  stabilizePermanentPlayerUids
+  stabilizePermanentPlayerUids,
+  UPGRADE_UPI_ID
 } from './services/firebase';
 import { Header } from './components/Header';
 import { BottomNav } from './components/BottomNav';
@@ -238,9 +241,13 @@ export default function App() {
 
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
   const [adminModalOpen, setAdminModalOpen] = useState(false);
+  const [adminInitialUnlocked, setAdminInitialUnlocked] = useState(false);
   const [upgradeRequest, setUpgradeRequest] = useState<UpgradeRequest | null>(null);
   const [premiumPrice, setPremiumPrice] = useState<number>(() =>
     Number(storage.get<number>('premium_price_inr', DEFAULT_PREMIUM_PRICE_INR)) || DEFAULT_PREMIUM_PRICE_INR
+  );
+  const [liveUpiId, setLiveUpiId] = useState<string>(() =>
+    storage.get<string>('premium_upi_id', UPGRADE_UPI_ID) || UPGRADE_UPI_ID
   );
   const [vpnBlockState, setVpnBlockState] = useState<{ isOpen: boolean; reason: SecurityBlockReason }>({
     isOpen: false,
@@ -249,13 +256,16 @@ export default function App() {
   const pendingBlockedActionRef = useRef<(() => void) | null>(null);
   const adInFlightRef = useRef<boolean>(false);
 
-  // Subscribe to live Admin-configured Premium Price & preload Unity Ad early
+  // Subscribe to live Admin-configured Payment Settings (Price + UPI ID) & defer Unity Ad preload
   useEffect(() => {
-    const unsubPrice = listenToPremiumPrice((price) => {
-      setPremiumPrice(price);
+    const unsubConfig = listenToAppPaymentConfig(({ priceInr, upiId }) => {
+      setPremiumPrice(priceInr);
+      setLiveUpiId(upiId);
     });
 
-    unityAdsService.preloadAd();
+    const preloadTimer = setTimeout(() => {
+      unityAdsService.preloadAd();
+    }, 500);
 
     const handleSecurityState = (event: Event) => {
       const detail = (event as CustomEvent<{ blocked?: boolean; reason?: SecurityBlockReason }>).detail;
@@ -281,9 +291,38 @@ export default function App() {
 
     window.addEventListener('androidSecurityState', handleSecurityState);
     return () => {
-      unsubPrice();
+      clearTimeout(preloadTimer);
+      unsubConfig();
       window.removeEventListener('androidSecurityState', handleSecurityState);
     };
+  }, []);
+
+  // Hidden 7-tap Admin Center trigger with Single Admin Device Lock
+  const handleHiddenAdminTap = useCallback(async () => {
+    const myDeviceId = getOrCreateAdminDeviceId();
+    const locked = await getAuthorizedAdminDevice();
+
+    if (!locked) {
+      // First-time setup: prompt for Admin Password to claim & lock this device
+      sound.playClick();
+      setAdminInitialUnlocked(false);
+      setAdminModalOpen(true);
+      return;
+    }
+
+    if (locked.deviceId === myDeviceId) {
+      // Authorized admin device: open Admin Center directly!
+      sound.playClick();
+      setAdminInitialUnlocked(true);
+      setAdminModalOpen(true);
+      return;
+    }
+
+    // Any other device/user: complete silent no-op (zero popup, zero hint)
+  }, []);
+
+  const handleCloseResultModal = useCallback(() => {
+    setResultModal((prev) => ({ ...prev, isOpen: false }));
   }, []);
 
   /**
@@ -1136,38 +1175,43 @@ export default function App() {
     }
 
     setProfile(updatedProf);
-    storage.saveProfile(updatedProf);
-    if (currentUser && !currentUser.isAnonymous) {
-      syncUserProfile(updatedProf);
-    }
 
-    // Simple 5-Match Rule: Count EVERY completed match (online or offline) for non-Premium users
-    if (!updatedProf.isPremium && !updatedProf.adFree) {
-      unityAdsService.recordMatchCompleted(false);
-    }
-
-    // Add match record to history
-    const record: MatchRecord = {
-      id: 'M_' + Date.now().toString(36),
-      date: new Date().toLocaleDateString() + ' ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      opponent: opponentOverride || playerNames.O,
-      mode: modeDescription,
-      result: result === 'win' ? 'Win' : result === 'loss' ? 'Loss' : 'Draw',
-      moves: movesOverride ?? moveHistory.length + 1
-    };
-    storage.addHistory(record);
-    setHistory(storage.getHistory());
-
-    // Check Achievements
-    checkAchievements(updatedProf, result, modeDescription);
-
-    // Show Result Modal
+    // Show Result Modal immediately in the next frame for zero lag / zero white screen
+    const movesCount = movesOverride ?? moveHistoryLenRef.current + 1;
     setResultModal({
       isOpen: true,
       outcome: result,
       winnerName: winnerNameOverride ?? (winner !== 'draw' ? playerNames[winner] : undefined),
       earnedXP
     });
+
+    // Defer disk/network/ad counter work cleanly off the match-end paint frame
+    const activeUserSnapshot = currentUser;
+    const oppName = opponentOverride || playerNames.O;
+    setTimeout(() => {
+      storage.saveProfile(updatedProf);
+      if (activeUserSnapshot && !activeUserSnapshot.isAnonymous) {
+        syncUserProfile(updatedProf);
+      }
+
+      // Simple 5-Match Rule: Count EVERY completed match (online or offline) for non-Premium users
+      if (!updatedProf.isPremium && !updatedProf.adFree) {
+        unityAdsService.recordMatchCompleted(false);
+      }
+
+      const record: MatchRecord = {
+        id: 'M_' + Date.now().toString(36),
+        date: new Date().toLocaleDateString() + ' ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        opponent: oppName,
+        mode: modeDescription,
+        result: result === 'win' ? 'Win' : result === 'loss' ? 'Loss' : 'Draw',
+        moves: movesCount
+      };
+      storage.addHistory(record);
+      setHistory(storage.getHistory());
+
+      checkAchievements(updatedProf, result, modeDescription);
+    }, 0);
   };
 
   const checkAchievements = (prof: UserProfile, result: string, mode: string) => {
@@ -2073,7 +2117,7 @@ export default function App() {
             premiumPrice={premiumPrice}
             upgradeStatus={upgradeRequest?.status ?? null}
             onOpenUpgrade={() => setUpgradeModalOpen(true)}
-            onOpenAdmin={() => setAdminModalOpen(true)}
+            onHiddenAdminTap={handleHiddenAdminTap}
           />
         )}
       </main>
@@ -2134,7 +2178,7 @@ export default function App() {
         winnerName={resultModal.winnerName}
         earnedXP={resultModal.earnedXP}
         onPlayAgain={handleRestartGame}
-        onClose={() => setResultModal((prev) => ({ ...prev, isOpen: false }))}
+        onClose={handleCloseResultModal}
       />
 
       {/* Challenge Invitation Modal */}
@@ -2213,25 +2257,30 @@ export default function App() {
         }}
       />
 
-      {/* Ad-Free Upgrade Modal (Live FamPay QR + UPI 7340986216@fam + Proof Verification) */}
+      {/* Ad-Free Upgrade Modal (Live Dynamic QR + UPI + Proof Verification) */}
       <UpgradeModal
         isOpen={upgradeModalOpen}
         onClose={() => setUpgradeModalOpen(false)}
         profile={profile}
         isLoggedIn={isSignedInAccount}
         premiumPrice={premiumPrice}
+        upiId={liveUpiId}
         upgradeRequest={upgradeRequest}
         onOpenAuth={() => setAuthModalOpen(true)}
         onToast={addToast}
       />
 
-      {/* Password-Protected Admin Center */}
+      {/* Hidden Single-Device Locked Admin Center (7-tap on version footer) */}
       <AdminPanelModal
         isOpen={adminModalOpen}
         onClose={() => setAdminModalOpen(false)}
         currentUser={currentUser}
+        initialUnlocked={adminInitialUnlocked}
         premiumPrice={premiumPrice}
+        upiId={liveUpiId}
         onPriceUpdated={(newPrice) => setPremiumPrice(newPrice)}
+        onUpiUpdated={(newUpi) => setLiveUpiId(newUpi)}
+        onOpenAuth={() => setAuthModalOpen(true)}
         onToast={addToast}
       />
     </div>

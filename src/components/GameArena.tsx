@@ -32,7 +32,7 @@ interface GameArenaProps {
   onTypingChange?: (isTyping: boolean) => void;
 }
 
-export const GameArena: React.FC<GameArenaProps> = ({
+export const GameArena: React.FC<GameArenaProps> = React.memo(({
   mode,
   aiDifficulty,
   onChangeAIDifficulty,
@@ -64,8 +64,10 @@ export const GameArena: React.FC<GameArenaProps> = ({
   const isTypingSentRef = useRef<boolean>(false);
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [chatMessages, opponentTypingName]);
+    if (chatMessages.length > 0 || opponentTypingName) {
+      chatEndRef.current?.scrollIntoView({ behavior: 'auto' });
+    }
+  }, [chatMessages.length, opponentTypingName]);
 
   useEffect(() => {
     return () => {
@@ -500,4 +502,6 @@ export const GameArena: React.FC<GameArenaProps> = ({
       )}
     </div>
   );
-};
+});
+
+GameArena.displayName = 'GameArena';

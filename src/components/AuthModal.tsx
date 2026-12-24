@@ -112,7 +112,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     <div
       data-auth-modal="true"
       className={`fixed inset-0 z-50 overflow-y-auto overscroll-contain ${
-        isEntryGate ? 'bg-[var(--bg-base)]' : 'bg-black/65 backdrop-blur-md'
+        isEntryGate ? 'bg-[var(--bg-base)]' : 'bg-black/68'
       }`}
       onFocusCapture={(e) => {
         const target = e.target as HTMLElement | null;

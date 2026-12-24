@@ -34,8 +34,8 @@ export const VpnDnsBlockerModal: React.FC<VpnDnsBlockerModalProps> = ({
     : 'VPN connections are not allowed during online matches. Please disconnect your VPN and tap Retry to continue.';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-150">
-      <div className="card-3d w-full max-w-xs p-6 flex flex-col items-center text-center animate-in zoom-in-95 duration-200 relative">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70">
+      <div className="card-3d w-full max-w-xs p-6 flex flex-col items-center text-center relative piece-pop">
         <button
           type="button"
           onClick={() => {

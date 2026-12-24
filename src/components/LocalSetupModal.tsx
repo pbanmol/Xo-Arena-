@@ -35,7 +35,7 @@ export const LocalSetupModal: React.FC<LocalSetupModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-black/65 backdrop-blur-sm animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-black/68"
       style={{
         paddingTop: 'max(1.5rem, env(safe-area-inset-top))',
         paddingBottom: 'max(1.5rem, env(safe-area-inset-bottom))',

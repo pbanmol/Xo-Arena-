@@ -1919,10 +1919,172 @@ export const UPGRADE_AMOUNT_INR = DEFAULT_PREMIUM_PRICE_INR;
 const ADMIN_LOCK_TTL_MS = 45000;
 const ADMIN_PASS_SALT = 'xo_arena_admin_v1:';
 const ADMIN_PASS_SHA256 = 'ae38bcb0983f540143f05668c8dcef0faffd1bb39a024e51ebbb071fed5387dc';
+const UPI_ID_REGEX = /^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9]{2,32}$/;
 
-export function buildUpiPaymentUrl(amountInr: number = DEFAULT_PREMIUM_PRICE_INR): string {
+export interface AppPaymentConfig {
+  priceInr: number;
+  upiId: string;
+}
+
+export interface AdminDeviceLockRecord {
+  deviceId: string;
+  uid: string;
+  email: string;
+  lockedAt: number;
+}
+
+export function isValidUpiId(upiId: string): boolean {
+  return UPI_ID_REGEX.test((upiId || '').trim());
+}
+
+export function getOrCreateAdminDeviceId(): string {
+  const existing = storage.get<string>('xo_admin_device_id', '');
+  if (existing && typeof existing === 'string' && existing.length >= 8) {
+    return existing;
+  }
+  let generated = '';
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      generated = `dev_${crypto.randomUUID().replace(/-/g, '')}`;
+    }
+  } catch {
+    // fallback below
+  }
+  if (!generated) {
+    generated = `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+  }
+  storage.set('xo_admin_device_id', generated);
+  return generated;
+}
+
+export function isThisDeviceCachedAdmin(): boolean {
+  const myId = getOrCreateAdminDeviceId();
+  const cachedLockedId = storage.get<string>('xo_locked_admin_device_id', '');
+  return Boolean(cachedLockedId && cachedLockedId === myId);
+}
+
+export async function getAuthorizedAdminDevice(): Promise<AdminDeviceLockRecord | null> {
+  // 1. Primary source: RTDB /admin_device_lock (public read, single-device atomic lock)
+  try {
+    const snap = await get(ref(rtdb, '/admin_device_lock'));
+    if (snap.exists()) {
+      const val = snap.val();
+      if (val && typeof val.deviceId === 'string' && val.deviceId.length >= 8) {
+        storage.set('xo_locked_admin_device_id', val.deviceId);
+        return {
+          deviceId: val.deviceId,
+          uid: String(val.uid || ''),
+          email: String(val.email || ''),
+          lockedAt: Number(val.lockedAt || 0)
+        };
+      }
+    }
+  } catch {
+    // fall through to Firestore mirror / local cache
+  }
+
+  // 2. Fallback mirror: Firestore app_config/admin_device
+  try {
+    const fSnap = await getDoc(doc(db, 'app_config', 'admin_device'));
+    if (fSnap.exists()) {
+      const d = fSnap.data();
+      if (d && typeof d.deviceId === 'string' && d.deviceId.length >= 8) {
+        storage.set('xo_locked_admin_device_id', d.deviceId);
+        return {
+          deviceId: d.deviceId,
+          uid: String(d.uid || ''),
+          email: String(d.email || ''),
+          lockedAt: Number(d.lockedAt || 0)
+        };
+      }
+    }
+  } catch {
+    // fall through to local cache
+  }
+
+  // 3. Offline local cache fallback
+  const cachedId = storage.get<string>('xo_locked_admin_device_id', '');
+  if (cachedId) {
+    return {
+      deviceId: cachedId,
+      uid: '',
+      email: ADMIN_EMAIL,
+      lockedAt: 0
+    };
+  }
+
+  return null;
+}
+
+export async function claimAdminDeviceLock(user?: User | null): Promise<{ locked: boolean; deviceId: string }> {
+  const myDeviceId = getOrCreateAdminDeviceId();
+  const payload: AdminDeviceLockRecord = {
+    deviceId: myDeviceId,
+    uid: user?.uid || '',
+    email: user?.email || ADMIN_EMAIL,
+    lockedAt: Date.now()
+  };
+
+  // Persist locally immediately so the authorized device can reopen smoothly even offline
+  storage.set('xo_locked_admin_device_id', myDeviceId);
+
+  try {
+    await set(ref(rtdb, '/admin_device_lock'), payload);
+  } catch {
+    // ignore if rules/offline temporarily block RTDB
+  }
+
+  if (isAuthorizedAdminUser(user)) {
+    try {
+      await setDoc(
+        doc(db, 'app_config', 'admin_device'),
+        {
+          ...payload,
+          updatedAt: serverTimestamp()
+        },
+        { merge: true }
+      );
+    } catch {
+      // ignore
+    }
+  }
+
+  return { locked: true, deviceId: myDeviceId };
+}
+
+export async function releaseAdminDeviceLock(): Promise<void> {
+  const user = auth.currentUser;
+  const myDeviceId = getOrCreateAdminDeviceId();
+  const cachedLockedId = storage.get<string>('xo_locked_admin_device_id', '');
+
+  if (cachedLockedId !== myDeviceId && !isAuthorizedAdminUser(user)) {
+    throw new Error('Only the authorized admin device can reset the lock.');
+  }
+
+  storage.set('xo_locked_admin_device_id', '');
+
+  try {
+    await set(ref(rtdb, '/admin_device_lock'), null);
+  } catch {
+    // ignore
+  }
+
+  if (isAuthorizedAdminUser(user)) {
+    try {
+      await deleteDoc(doc(db, 'app_config', 'admin_device'));
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export function buildUpiPaymentUrl(
+  amountInr: number = DEFAULT_PREMIUM_PRICE_INR,
+  upiId: string = UPGRADE_UPI_ID
+): string {
   const safeAmount = Math.max(1, Math.min(9999, Math.round(Number(amountInr) || DEFAULT_PREMIUM_PRICE_INR)));
-  return `upi://pay?pa=${encodeURIComponent(UPGRADE_UPI_ID)}&pn=${encodeURIComponent('XO Arena')}&am=${safeAmount}&cu=INR&tn=${encodeURIComponent('XO Arena Ad-Free Upgrade')}`;
+  const cleanUpi = isValidUpiId(upiId) ? upiId.trim() : UPGRADE_UPI_ID;
+  return `upi://pay?pa=${encodeURIComponent(cleanUpi)}&pn=${encodeURIComponent('XO Arena')}&am=${safeAmount}&cu=INR&tn=${encodeURIComponent('XO Arena Ad-Free Upgrade')}`;
 }
 
 export async function verifyAdminPassword(candidate: string): Promise<boolean> {
@@ -1940,22 +2102,46 @@ export async function verifyAdminPassword(candidate: string): Promise<boolean> {
   }
 }
 
-export function listenToPremiumPrice(
-  onPriceChange: (priceInr: number) => void
+export function listenToAppPaymentConfig(
+  onConfigChange: (config: AppPaymentConfig) => void
 ): Unsubscribe {
-  const cached = Number(storage.get<number>('premium_price_inr', DEFAULT_PREMIUM_PRICE_INR));
-  if (cached >= 1 && cached <= 9999) {
-    onPriceChange(Math.round(cached));
-  }
+  const cachedPriceRaw = Number(storage.get<number>('premium_price_inr', DEFAULT_PREMIUM_PRICE_INR));
+  const cachedUpiRaw = storage.get<string>('premium_upi_id', UPGRADE_UPI_ID);
+
+  let currentPrice =
+    Number.isFinite(cachedPriceRaw) && cachedPriceRaw >= 1 && cachedPriceRaw <= 9999
+      ? Math.round(cachedPriceRaw)
+      : DEFAULT_PREMIUM_PRICE_INR;
+  let currentUpi = isValidUpiId(cachedUpiRaw) ? cachedUpiRaw.trim() : UPGRADE_UPI_ID;
+
+  onConfigChange({ priceInr: currentPrice, upiId: currentUpi });
 
   let unsubFirestore: Unsubscribe = () => {};
   let unsubRtdb: Unsubscribe = () => {};
 
-  const applyPrice = (raw: any) => {
-    const num = Math.round(Number(raw));
-    if (Number.isFinite(num) && num >= 1 && num <= 9999) {
-      storage.set('premium_price_inr', num);
-      onPriceChange(num);
+  const applyConfig = (rawPrice?: any, rawUpi?: any) => {
+    let changed = false;
+
+    if (rawPrice !== undefined) {
+      const num = Math.round(Number(rawPrice));
+      if (Number.isFinite(num) && num >= 1 && num <= 9999 && num !== currentPrice) {
+        currentPrice = num;
+        storage.set('premium_price_inr', num);
+        changed = true;
+      }
+    }
+
+    if (typeof rawUpi === 'string' && isValidUpiId(rawUpi)) {
+      const clean = rawUpi.trim();
+      if (clean !== currentUpi) {
+        currentUpi = clean;
+        storage.set('premium_upi_id', clean);
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      onConfigChange({ priceInr: currentPrice, upiId: currentUpi });
     }
   };
 
@@ -1964,7 +2150,8 @@ export function listenToPremiumPrice(
       doc(db, 'app_config', 'settings'),
       (snap) => {
         if (snap.exists()) {
-          applyPrice(snap.data().premiumPriceINR);
+          const data = snap.data();
+          applyConfig(data.premiumPriceINR, data.upiId);
         }
       },
       () => {}
@@ -1975,10 +2162,13 @@ export function listenToPremiumPrice(
 
   try {
     unsubRtdb = onValue(
-      ref(rtdb, '/app_config/premiumPriceINR'),
+      ref(rtdb, '/app_config'),
       (snap) => {
         if (snap.exists()) {
-          applyPrice(snap.val());
+          const val = snap.val();
+          if (val && typeof val === 'object') {
+            applyConfig(val.premiumPriceINR, val.upiId);
+          }
         }
       },
       () => {}
@@ -1993,11 +2183,24 @@ export function listenToPremiumPrice(
   };
 }
 
-export async function updatePremiumPriceINR(newPrice: number): Promise<number> {
+export function listenToPremiumPrice(
+  onPriceChange: (priceInr: number) => void
+): Unsubscribe {
+  return listenToAppPaymentConfig(({ priceInr }) => onPriceChange(priceInr));
+}
+
+export async function updatePremiumPriceINR(newPrice: number, currentUpiId?: string): Promise<number> {
   const safePrice = Math.round(Number(newPrice));
   if (!Number.isFinite(safePrice) || safePrice < 1 || safePrice > 9999) {
     throw new Error('Enter a valid price between ₹1 and ₹9999.');
   }
+
+  const cachedUpi = storage.get<string>('premium_upi_id', UPGRADE_UPI_ID);
+  const safeUpi = isValidUpiId(currentUpiId || '')
+    ? (currentUpiId as string).trim()
+    : isValidUpiId(cachedUpi)
+    ? cachedUpi.trim()
+    : UPGRADE_UPI_ID;
 
   storage.set('premium_price_inr', safePrice);
 
@@ -2009,7 +2212,7 @@ export async function updatePremiumPriceINR(newPrice: number): Promise<number> {
       doc(db, 'app_config', 'settings'),
       {
         premiumPriceINR: safePrice,
-        upiId: UPGRADE_UPI_ID,
+        upiId: safeUpi,
         updatedBy: auth.currentUser?.email || ADMIN_EMAIL,
         updatedAt: serverTimestamp()
       },
@@ -2023,7 +2226,7 @@ export async function updatePremiumPriceINR(newPrice: number): Promise<number> {
   try {
     await set(ref(rtdb, '/app_config'), {
       premiumPriceINR: safePrice,
-      upiId: UPGRADE_UPI_ID,
+      upiId: safeUpi,
       updatedAt: Date.now()
     });
     savedRemotely = true;
@@ -2032,15 +2235,69 @@ export async function updatePremiumPriceINR(newPrice: number): Promise<number> {
   }
 
   if (!savedRemotely && errors.length > 0) {
-    throw new Error('Sign in as Admin (pbanmol025@gmail.com) and publish Firebase Rules to sync live price.');
+    throw new Error(`Sign in with ${ADMIN_EMAIL} to sync live price globally.`);
   }
 
   return safePrice;
 }
 
+export async function updateLiveUpiId(newUpiId: string, currentPrice?: number): Promise<string> {
+  const cleanUpi = (newUpiId || '').trim();
+  if (!isValidUpiId(cleanUpi)) {
+    throw new Error('Enter a valid UPI ID (e.g. 7340986216@fam or name@okaxis).');
+  }
+
+  const cachedPrice = Number(storage.get<number>('premium_price_inr', DEFAULT_PREMIUM_PRICE_INR));
+  const safePrice =
+    Number.isFinite(Number(currentPrice)) && Number(currentPrice) >= 1
+      ? Math.round(Number(currentPrice))
+      : Number.isFinite(cachedPrice) && cachedPrice >= 1
+      ? Math.round(cachedPrice)
+      : DEFAULT_PREMIUM_PRICE_INR;
+
+  storage.set('premium_upi_id', cleanUpi);
+
+  let savedRemotely = false;
+  const errors: string[] = [];
+
+  try {
+    await setDoc(
+      doc(db, 'app_config', 'settings'),
+      {
+        upiId: cleanUpi,
+        premiumPriceINR: safePrice,
+        updatedBy: auth.currentUser?.email || ADMIN_EMAIL,
+        updatedAt: serverTimestamp()
+      },
+      { merge: true }
+    );
+    savedRemotely = true;
+  } catch (e: any) {
+    errors.push(e?.message || 'Firestore blocked');
+  }
+
+  try {
+    await set(ref(rtdb, '/app_config'), {
+      upiId: cleanUpi,
+      premiumPriceINR: safePrice,
+      updatedAt: Date.now()
+    });
+    savedRemotely = true;
+  } catch (e: any) {
+    errors.push(e?.message || 'RTDB blocked');
+  }
+
+  if (!savedRemotely && errors.length > 0) {
+    throw new Error(`Sign in with ${ADMIN_EMAIL} to sync live UPI ID globally.`);
+  }
+
+  return cleanUpi;
+}
+
 export async function submitUpgradeRequest(params: {
   utrNumber: string;
   amount: number;
+  upiId?: string;
   screenshotDataUrl?: string | null;
   profile: UserProfile;
 }): Promise<void> {
@@ -2059,6 +2316,7 @@ export async function submitUpgradeRequest(params: {
   }
 
   const safeAmount = Math.max(1, Math.min(9999, Math.round(Number(params.amount) || DEFAULT_PREMIUM_PRICE_INR)));
+  const cleanUpi = isValidUpiId(params.upiId || '') ? (params.upiId as string).trim() : UPGRADE_UPI_ID;
 
   const reqRef = doc(db, 'upgrade_requests', user.uid);
   await setDoc(reqRef, {
@@ -2068,7 +2326,7 @@ export async function submitUpgradeRequest(params: {
     email: user.email || '',
     utrNumber: cleanUtr,
     amount: safeAmount,
-    upiId: UPGRADE_UPI_ID,
+    upiId: cleanUpi,
     screenshotDataUrl: params.screenshotDataUrl || null,
     status: 'pending',
     rejectionReason: '',
@@ -2130,9 +2388,10 @@ export async function acquireAdminSessionLock(
 ): Promise<{ acquired: boolean; reason?: string }> {
   const user = auth.currentUser;
   if (!isAuthorizedAdminUser(user) || !user) {
-    return { acquired: false, reason: 'Access denied: Unauthorized account.' };
+    return { acquired: false, reason: '' };
   }
 
+  const myDeviceId = getOrCreateAdminDeviceId();
   const lockRef = ref(rtdb, '/admin_lock');
   try {
     const snap = await get(lockRef);
@@ -2142,11 +2401,12 @@ export async function acquireAdminSessionLock(
       current &&
       current.sessionId &&
       current.sessionId !== sessionId &&
+      current.deviceId !== myDeviceId &&
       now - Number(current.updatedAt || 0) < ADMIN_LOCK_TTL_MS
     ) {
       return {
         acquired: false,
-        reason: 'Another admin session is already active. Only one admin can be signed in at a time.'
+        reason: 'Another admin device session is currently active.'
       };
     }
 
@@ -2154,6 +2414,7 @@ export async function acquireAdminSessionLock(
     await set(lockRef, {
       uid: user.uid,
       email: user.email,
+      deviceId: myDeviceId,
       sessionId,
       updatedAt: now
     });
@@ -2166,14 +2427,16 @@ export async function acquireAdminSessionLock(
 export async function refreshAdminSessionLock(sessionId: string): Promise<void> {
   const user = auth.currentUser;
   if (!isAuthorizedAdminUser(user) || !user) return;
+  const myDeviceId = getOrCreateAdminDeviceId();
   try {
     const lockRef = ref(rtdb, '/admin_lock');
     const snap = await get(lockRef);
     const current = snap.val();
-    if (!current || current.sessionId === sessionId) {
+    if (!current || current.sessionId === sessionId || current.deviceId === myDeviceId) {
       await set(lockRef, {
         uid: user.uid,
         email: user.email,
+        deviceId: myDeviceId,
         sessionId,
         updatedAt: Date.now()
       });
@@ -2204,17 +2467,24 @@ export function listenToUpgradeRequests(
 ): Unsubscribe {
   const user = auth.currentUser;
   if (!isAuthorizedAdminUser(user)) {
-    if (onError) onError(new Error('Access Denied: Admin privileges required.'));
+    // Avoid throwing a noisy red "Access Denied" crash; signal quietly so UI shows clean Sign-In prompt
+    if (onError) onError({ code: 'admin-auth-required', message: '' });
     return () => {};
   }
 
-  const reqQuery = query(collection(db, 'upgrade_requests'), orderBy('updatedAt', 'desc'), limit(100));
+  const reqQuery = query(collection(db, 'upgrade_requests'), limit(100));
   return onSnapshot(
     reqQuery,
     (snapshot) => {
       const items: UpgradeRequest[] = [];
       snapshot.forEach((docSnap) => {
         items.push(docSnap.data() as UpgradeRequest);
+      });
+      // Sort client-side by newest timestamp so no composite Firestore index is required
+      items.sort((a: any, b: any) => {
+        const ta = a?.updatedAt?.toMillis?.() ?? a?.createdAt?.toMillis?.() ?? Number(a?.updatedAt || 0);
+        const tb = b?.updatedAt?.toMillis?.() ?? b?.createdAt?.toMillis?.() ?? Number(b?.updatedAt || 0);
+        return tb - ta;
       });
       onUpdate(items);
     },
@@ -2231,7 +2501,7 @@ export async function reviewUpgradeRequest(
 ): Promise<void> {
   const user = auth.currentUser;
   if (!isAuthorizedAdminUser(user) || !user) {
-    throw new Error('Access Denied: Unauthorized admin action.');
+    throw new Error(`Sign in with ${ADMIN_EMAIL} to approve or reject requests.`);
   }
 
   const reqRef = doc(db, 'upgrade_requests', targetUid);
@@ -2336,7 +2606,7 @@ export async function setUserPremiumStatus(
 ): Promise<void> {
   const user = auth.currentUser;
   if (!isAuthorizedAdminUser(user) || !user) {
-    throw new Error('Sign in with Admin account (pbanmol025@gmail.com) to update user status.');
+    throw new Error(`Sign in with Admin account (${ADMIN_EMAIL}) to update user status.`);
   }
 
   const userRef = doc(db, 'users', targetUid);

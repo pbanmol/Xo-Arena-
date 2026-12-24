@@ -14,7 +14,7 @@ service cloud.firestore {
       return isRegisteredUser() && request.auth.token.email == 'pbanmol025@gmail.com';
     }
 
-    // Live app settings (e.g., Premium Ad-Free price) - public read, Admin write
+    // Live app settings (Premium Ad-Free price, live UPI ID, admin device lock mirror) - public read, Admin write
     match /app_config/{docId} {
       allow read: if true;
       allow write: if isAdmin();

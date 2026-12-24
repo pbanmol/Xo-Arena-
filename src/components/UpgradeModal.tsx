@@ -28,6 +28,7 @@ interface UpgradeModalProps {
   profile: UserProfile;
   isLoggedIn: boolean;
   premiumPrice: number;
+  upiId?: string;
   upgradeRequest: UpgradeRequest | null;
   onOpenAuth: () => void;
   onToast: (msg: string, type?: 'info' | 'success' | 'error') => void;
@@ -39,6 +40,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
   profile,
   isLoggedIn,
   premiumPrice,
+  upiId = UPGRADE_UPI_ID,
   upgradeRequest,
   onOpenAuth,
   onToast
@@ -50,7 +52,8 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
   const [copiedUpi, setCopiedUpi] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
 
-  const upiPaymentUrl = buildUpiPaymentUrl(premiumPrice);
+  const activeUpiId = (upiId || UPGRADE_UPI_ID).trim() || UPGRADE_UPI_ID;
+  const upiPaymentUrl = buildUpiPaymentUrl(premiumPrice, activeUpiId);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -84,12 +87,12 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
   const handleCopyUpi = async () => {
     sound.playClick();
     try {
-      await navigator.clipboard.writeText(UPGRADE_UPI_ID);
+      await navigator.clipboard.writeText(activeUpiId);
       setCopiedUpi(true);
-      onToast('FamPay UPI ID copied!', 'success');
+      onToast('UPI ID copied!', 'success');
       setTimeout(() => setCopiedUpi(false), 2000);
     } catch {
-      onToast(`UPI ID: ${UPGRADE_UPI_ID}`, 'info');
+      onToast(`UPI ID: ${activeUpiId}`, 'info');
     }
   };
 
@@ -97,7 +100,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
     sound.playClick();
     const launched = unityAdsService.launchUpiPayment(upiPaymentUrl);
     if (!launched) {
-      onToast(`Open your UPI app & pay ₹${premiumPrice} to ${UPGRADE_UPI_ID}`, 'info');
+      onToast(`Open your UPI app & pay ₹${premiumPrice} to ${activeUpiId}`, 'info');
     }
   };
 
@@ -159,6 +162,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
       await submitUpgradeRequest({
         utrNumber: cleanUtr,
         amount: premiumPrice,
+        upiId: activeUpiId,
         screenshotDataUrl,
         profile
       });
@@ -174,9 +178,9 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-150">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/70">
       <div
-        className="card-3d w-full max-w-md max-h-[92vh] overflow-y-auto rounded-t-[30px] sm:rounded-[30px] p-5 flex flex-col gap-4 animate-in slide-in-from-bottom-4 duration-200"
+        className="card-3d w-full max-w-md max-h-[92vh] overflow-y-auto rounded-t-[30px] sm:rounded-[30px] p-5 flex flex-col gap-4"
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-2">
@@ -327,7 +331,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
                 {qrDataUrl ? (
                   <img
                     src={qrDataUrl}
-                    alt={`FamPay UPI QR for ${UPGRADE_UPI_ID}`}
+                    alt={`UPI QR for ${activeUpiId}`}
                     className="w-44 h-44 object-contain rounded-lg"
                   />
                 ) : (
@@ -339,7 +343,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
 
               <div className="w-full flex items-center justify-between gap-2 px-3 h-10 rounded-xl border" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}>
                 <span className="text-xs font-mono font-bold truncate" style={{ color: 'var(--text-main)' }}>
-                  {UPGRADE_UPI_ID}
+                  {activeUpiId}
                 </span>
                 <button
                   type="button"

@@ -1,7 +1,7 @@
 import React from 'react';
 import { AppTheme } from '../types/game';
 import { sound } from '../services/sound';
-import { Check, CheckCircle2, Crown, LogOut, Mail, Moon, Palette, RotateCcw, ShieldCheck, Smartphone, Sun, Volume2 } from 'lucide-react';
+import { Check, CheckCircle2, Crown, LogOut, Mail, Moon, Palette, RotateCcw, Smartphone, Sun, Volume2 } from 'lucide-react';
 
 interface SettingsScreenProps {
   currentTheme: AppTheme;
@@ -20,7 +20,7 @@ interface SettingsScreenProps {
   premiumPrice?: number;
   upgradeStatus?: 'pending' | 'approved' | 'rejected' | null;
   onOpenUpgrade: () => void;
-  onOpenAdmin?: () => void;
+  onHiddenAdminTap?: () => void;
 }
 
 const THEME_OPTIONS: {
@@ -56,22 +56,21 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   premiumPrice = 49,
   upgradeStatus,
   onOpenUpgrade,
-  onOpenAdmin
+  onHiddenAdminTap
 }) => {
   const versionTapRef = React.useRef({ count: 0, lastAt: 0 });
 
   const handleVersionTap = () => {
-    if (!onOpenAdmin) return;
+    if (!onHiddenAdminTap) return;
     const now = Date.now();
-    if (now - versionTapRef.current.lastAt > 2000) {
+    if (now - versionTapRef.current.lastAt > 2500) {
       versionTapRef.current.count = 0;
     }
     versionTapRef.current.lastAt = now;
     versionTapRef.current.count += 1;
-    if (versionTapRef.current.count >= 5) {
+    if (versionTapRef.current.count >= 7) {
       versionTapRef.current.count = 0;
-      sound.playClick();
-      onOpenAdmin();
+      onHiddenAdminTap();
     }
   };
 
@@ -295,23 +294,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
       {/* Support & Account */}
       <div className="card-3d rounded-[26px] p-4.5 flex flex-col gap-2.5">
-        {onOpenAdmin && (
-          <button
-            type="button"
-            onClick={() => {
-              sound.playClick();
-              onOpenAdmin();
-            }}
-            className="w-full h-11 rounded-2xl btn-3d text-white font-display font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
-            style={{
-              background: 'linear-gradient(135deg, #0ea5e9, #2563eb)',
-              ['--btn-ledge' as any]: '#1d4ed8'
-            }}
-          >
-            <ShieldCheck size={17} strokeWidth={2.5} />
-            <span>Admin Center</span>
-          </button>
-        )}
 
         <a
           href="mailto:anmolpreetsingh47902@gmail.com?subject=XO%20Arena%20Support%20%2F%20Feedback&body=Hi%20PBX,%0A%0AI%20am%20reaching%20out%20regarding%20XO%20Arena..."

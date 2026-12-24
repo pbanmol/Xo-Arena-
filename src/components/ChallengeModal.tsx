@@ -17,8 +17,8 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
   if (!challenge) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm animate-in fade-in duration-150">
-      <div className="card-3d w-full max-w-xs p-6 flex flex-col items-center text-center animate-in zoom-in-95 duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/68">
+      <div className="card-3d w-full max-w-xs p-6 flex flex-col items-center text-center piece-pop">
         {/* Opponent Avatar Medallion */}
         <div className="relative mb-3">
           <div

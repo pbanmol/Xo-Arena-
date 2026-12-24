@@ -12,7 +12,7 @@ interface ResultModalProps {
   onClose: () => void;
 }
 
-export const ResultModal: React.FC<ResultModalProps> = ({
+export const ResultModal: React.FC<ResultModalProps> = React.memo(({
   isOpen,
   outcome,
   winnerName,
@@ -21,19 +21,29 @@ export const ResultModal: React.FC<ResultModalProps> = ({
   onClose
 }) => {
   useEffect(() => {
-    if (isOpen && outcome === 'win') {
-      try {
-        confetti({
-          particleCount: 45,
-          spread: 70,
-          origin: { y: 0.6 },
-          disableForReducedMotion: true
-        });
-      } catch {
-        // ignore
-      }
-    }
+    if (!isOpen || outcome !== 'win') return;
+
+    // Defer lightweight confetti slightly off the modal paint frame to prevent WebView white flash/stall
+    let rafId: number | null = null;
+    const timer = setTimeout(() => {
+      rafId = requestAnimationFrame(() => {
+        try {
+          confetti({
+            particleCount: 26,
+            spread: 60,
+            startVelocity: 32,
+            origin: { y: 0.6 },
+            disableForReducedMotion: true
+          });
+        } catch {
+          // ignore
+        }
+      });
+    }, 140);
+
     return () => {
+      clearTimeout(timer);
+      if (rafId !== null) cancelAnimationFrame(rafId);
       try {
         confetti.reset();
       } catch {
@@ -46,26 +56,25 @@ export const ResultModal: React.FC<ResultModalProps> = ({
 
   const isWin = outcome === 'win';
   const isLoss = outcome === 'loss';
-  const isDraw = outcome === 'draw';
 
   const emblemStyle: React.CSSProperties = isWin
     ? {
         background: 'linear-gradient(145deg, #fbbf24, #f59e0b)',
-        boxShadow: '0 6px 0 #b45309, 0 14px 28px -6px rgba(245,158,11,0.5)'
+        boxShadow: '0 5px 0 #b45309'
       }
     : isLoss
     ? {
         background: 'linear-gradient(145deg, #e11d48, #9f1239)',
-        boxShadow: '0 6px 0 #881337, 0 14px 24px -6px rgba(225,29,72,0.5)'
+        boxShadow: '0 5px 0 #881337'
       }
     : {
         background: 'linear-gradient(145deg, #0ea5e9, #0284c7)',
-        boxShadow: '0 6px 0 #0369a1, 0 14px 24px -6px rgba(14,165,233,0.4)'
+        boxShadow: '0 5px 0 #0369a1'
       };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 animate-in fade-in duration-150">
-      <div className="card-3d w-full max-w-xs p-6 flex flex-col items-center text-center relative animate-in zoom-in-95 duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/68">
+      <div className="card-3d w-full max-w-xs p-6 flex flex-col items-center text-center relative piece-pop">
         <button
           type="button"
           onClick={() => {
@@ -82,11 +91,9 @@ export const ResultModal: React.FC<ResultModalProps> = ({
           <X className="w-4 h-4" strokeWidth={2.8} />
         </button>
 
-        {/* 3D Emoji Emblem */}
+        {/* Crisp One-Shot 3D Emoji Emblem (no infinite bounce/pulse GPU thrash) */}
         <div
-          className={`w-22 h-22 rounded-3xl flex items-center justify-center text-5xl mb-4 piece-pop ${
-            isLoss ? 'animate-bounce' : isWin ? 'animate-pulse' : ''
-          }`}
+          className="w-20 h-20 rounded-3xl flex items-center justify-center text-4xl mb-4"
           style={emblemStyle}
         >
           {isWin ? '🏆' : isLoss ? '☠️' : '🤝'}
@@ -149,4 +156,6 @@ export const ResultModal: React.FC<ResultModalProps> = ({
       </div>
     </div>
   );
-};
+});
+
+ResultModal.displayName = 'ResultModal';
