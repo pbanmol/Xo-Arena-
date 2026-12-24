@@ -6,6 +6,21 @@
       ".read": true,
       ".write": "auth != null && auth.token.email == 'pbanmol025@gmail.com'"
     },
+    "analytics": {
+      "unity_ads": {
+        ".read": true,
+        ".write": true,
+        "totalShown": {
+          ".validate": "newData.isNumber() && newData.val() >= (data.exists() ? data.val() : 0)"
+        },
+        "totalCompleted": {
+          ".validate": "newData.isNumber() && newData.val() >= (data.exists() ? data.val() : 0)"
+        },
+        "updatedAt": {
+          ".validate": "newData.isNumber()"
+        }
+      }
+    },
     "admin_device_lock": {
       ".read": true,
       ".write": "!data.exists() || data.child('deviceId').val() == newData.child('deviceId').val() || (auth != null && auth.token.email == 'pbanmol025@gmail.com')"

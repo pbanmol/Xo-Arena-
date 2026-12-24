@@ -35,8 +35,7 @@ import {
   DEFAULT_PREMIUM_PRICE_INR,
   exitOnlineMatch,
   fetchOnlinePlayersOnce,
-  getAuthorizedAdminDevice,
-  getOrCreateAdminDeviceId,
+  incrementUnityAdAnalytics,
   initAuthListener,
   joinMatchmakingQueue,
   joinPrivateRoom,
@@ -260,6 +259,9 @@ export default function App() {
   const [liveUpiId, setLiveUpiId] = useState<string>(() =>
     storage.get<string>('premium_upi_id', UPGRADE_UPI_ID) || UPGRADE_UPI_ID
   );
+  const [liveQrImageUrl, setLiveQrImageUrl] = useState<string>(() =>
+    storage.get<string>('premium_qr_image_url', '') || ''
+  );
   const [vpnBlockState, setVpnBlockState] = useState<{ isOpen: boolean; reason: SecurityBlockReason }>({
     isOpen: false,
     reason: ''
@@ -267,11 +269,25 @@ export default function App() {
   const pendingBlockedActionRef = useRef<(() => void) | null>(null);
   const adInFlightRef = useRef<boolean>(false);
 
-  // Subscribe to live Admin-configured Payment Settings (Price + UPI ID) & defer Unity Ad preload
+  // Subscribe to live Admin-configured Payment Settings (Price + UPI ID + QR) & Analytics callbacks
   useEffect(() => {
-    const unsubConfig = listenToAppPaymentConfig(({ priceInr, upiId }) => {
+    try {
+      unityAdsService.setAnalyticsCallbacks({
+        onAdShown: () => {
+          void incrementUnityAdAnalytics('shown').catch(() => {});
+        },
+        onAdCompleted: () => {
+          void incrementUnityAdAnalytics('completed').catch(() => {});
+        }
+      });
+    } catch {
+      // never disrupt app startup
+    }
+
+    const unsubConfig = listenToAppPaymentConfig(({ priceInr, upiId, qrImageUrl }) => {
       setPremiumPrice(priceInr);
       setLiveUpiId(upiId);
+      setLiveQrImageUrl(qrImageUrl || '');
     });
 
     const preloadTimer = setTimeout(() => {
@@ -308,28 +324,11 @@ export default function App() {
     };
   }, []);
 
-  // Hidden 7-tap Admin Center trigger with Single Admin Device Lock
-  const handleHiddenAdminTap = useCallback(async () => {
-    const myDeviceId = getOrCreateAdminDeviceId();
-    const locked = await getAuthorizedAdminDevice();
-
-    if (!locked) {
-      // First-time setup: prompt for Admin Password to claim & lock this device
-      sound.playClick();
-      setAdminInitialUnlocked(false);
-      setAdminModalOpen(true);
-      return;
-    }
-
-    if (locked.deviceId === myDeviceId) {
-      // Authorized admin device: open Admin Center directly!
-      sound.playClick();
-      setAdminInitialUnlocked(true);
-      setAdminModalOpen(true);
-      return;
-    }
-
-    // Any other device/user: complete silent no-op (zero popup, zero hint)
+  // Reliable hidden 7-tap trigger (XO ARENA header logo/title or Settings footer) opens Admin PIN Login Modal
+  const handleHiddenAdminTap = useCallback(() => {
+    sound.playClick();
+    setAdminInitialUnlocked(false);
+    setAdminModalOpen(true);
   }, []);
 
   const handleCloseResultModal = useCallback(() => {
@@ -1992,6 +1991,7 @@ export default function App() {
         onOpenAuth={() => setAuthModalOpen(true)}
         onGoHome={() => navigateToTab('home')}
         onOpenSettings={() => navigateToTab(activeTab === 'settings' ? 'home' : 'settings')}
+        onHiddenAdminTap={handleHiddenAdminTap}
         activeTab={activeTab}
         isLoggedIn={isSignedInAccount}
         userDisplayName={profile.displayName}
@@ -2369,7 +2369,7 @@ export default function App() {
         }}
       />
 
-      {/* Ad-Free Upgrade Modal (Live Dynamic QR + UPI + Proof Verification) */}
+      {/* Ad-Free Upgrade Modal (Live Synced QR + UPI + Proof Verification) */}
       <UpgradeModal
         isOpen={upgradeModalOpen}
         onClose={() => setUpgradeModalOpen(false)}
@@ -2377,12 +2377,13 @@ export default function App() {
         isLoggedIn={isSignedInAccount}
         premiumPrice={premiumPrice}
         upiId={liveUpiId}
+        qrImageUrl={liveQrImageUrl}
         upgradeRequest={upgradeRequest}
         onOpenAuth={() => setAuthModalOpen(true)}
         onToast={addToast}
       />
 
-      {/* Hidden Single-Device Locked Admin Center (7-tap on version footer) */}
+      {/* Hidden Admin Center (7 taps on XO ARENA title within 4s opens PIN login) */}
       <AdminPanelModal
         isOpen={adminModalOpen}
         onClose={() => setAdminModalOpen(false)}
@@ -2390,8 +2391,10 @@ export default function App() {
         initialUnlocked={adminInitialUnlocked}
         premiumPrice={premiumPrice}
         upiId={liveUpiId}
+        qrImageUrl={liveQrImageUrl}
         onPriceUpdated={(newPrice) => setPremiumPrice(newPrice)}
         onUpiUpdated={(newUpi) => setLiveUpiId(newUpi)}
+        onQrUpdated={(newQr) => setLiveQrImageUrl(newQr)}
         onOpenAuth={() => setAuthModalOpen(true)}
         onToast={addToast}
       />

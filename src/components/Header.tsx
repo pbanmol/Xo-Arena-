@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { AppTheme, TabScreen } from '../types/game';
 import { sound } from '../services/sound';
 import { Palette, Settings, Volume2, VolumeX } from 'lucide-react';
@@ -12,10 +12,14 @@ interface HeaderProps {
   onOpenAuth: () => void;
   onGoHome?: () => void;
   onOpenSettings?: () => void;
+  onHiddenAdminTap?: () => void;
   activeTab?: TabScreen;
   isLoggedIn: boolean;
   userDisplayName?: string;
 }
+
+const ADMIN_TAP_COUNT = 7;
+const ADMIN_TAP_WINDOW_MS = 4000;
 
 export const Header: React.FC<HeaderProps> = ({
   onThemeCycle,
@@ -23,9 +27,27 @@ export const Header: React.FC<HeaderProps> = ({
   onToggleSound,
   onGoHome,
   onOpenSettings,
+  onHiddenAdminTap,
   activeTab
 }) => {
   const isSettingsOpen = activeTab === 'settings';
+  const adminTapTimesRef = useRef<number[]>([]);
+
+  const handleBrandTap = () => {
+    sound.playClick();
+    if (onHiddenAdminTap) {
+      const now = Date.now();
+      const recent = adminTapTimesRef.current.filter((t) => now - t <= ADMIN_TAP_WINDOW_MS);
+      recent.push(now);
+      if (recent.length >= ADMIN_TAP_COUNT) {
+        adminTapTimesRef.current = [];
+        onHiddenAdminTap();
+        return;
+      }
+      adminTapTimesRef.current = recent;
+    }
+    onGoHome?.();
+  };
 
   return (
     <header
@@ -36,17 +58,14 @@ export const Header: React.FC<HeaderProps> = ({
         paddingTop: 'max(0.65rem, env(safe-area-inset-top))'
       }}
     >
-      {/* Brand Lockup */}
+      {/* Brand Lockup (7 taps within 4 seconds opens hidden Admin PIN Login) */}
       <button
         type="button"
-        onClick={() => {
-          sound.playClick();
-          onGoHome?.();
-        }}
+        onClick={handleBrandTap}
         className="flex items-center gap-2.5 min-w-0 cursor-pointer active:scale-95 transition-transform"
       >
         <div
-          className="w-10 h-10 rounded-2xl p-[2px] flex-shrink-0 shadow-sm"
+          className="w-10 h-10 rounded-2xl p-[2px] flex-shrink-0"
           style={{
             background: 'linear-gradient(135deg, var(--player-x), var(--player-o))'
           }}

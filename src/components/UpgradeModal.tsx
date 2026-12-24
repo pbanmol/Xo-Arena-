@@ -29,6 +29,7 @@ interface UpgradeModalProps {
   isLoggedIn: boolean;
   premiumPrice: number;
   upiId?: string;
+  qrImageUrl?: string;
   upgradeRequest: UpgradeRequest | null;
   onOpenAuth: () => void;
   onToast: (msg: string, type?: 'info' | 'success' | 'error') => void;
@@ -41,6 +42,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
   isLoggedIn,
   premiumPrice,
   upiId = UPGRADE_UPI_ID,
+  qrImageUrl = '',
   upgradeRequest,
   onOpenAuth,
   onToast
@@ -51,9 +53,15 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [copiedUpi, setCopiedUpi] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [customQrFailed, setCustomQrFailed] = useState(false);
 
   const activeUpiId = (upiId || UPGRADE_UPI_ID).trim() || UPGRADE_UPI_ID;
+  const activeCustomQr = (qrImageUrl || '').trim();
   const upiPaymentUrl = buildUpiPaymentUrl(premiumPrice, activeUpiId);
+
+  useEffect(() => {
+    setCustomQrFailed(false);
+  }, [activeCustomQr]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -328,7 +336,14 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
                 style={{ borderColor: 'var(--border-subtle)' }}
                 aria-label={`Tap to pay ₹${premiumPrice} via FamPay UPI`}
               >
-                {qrDataUrl ? (
+                {activeCustomQr && !customQrFailed ? (
+                  <img
+                    src={activeCustomQr}
+                    alt={`Payment QR for ${activeUpiId}`}
+                    onError={() => setCustomQrFailed(true)}
+                    className="w-44 h-44 object-contain rounded-lg"
+                  />
+                ) : qrDataUrl ? (
                   <img
                     src={qrDataUrl}
                     alt={`UPI QR for ${activeUpiId}`}

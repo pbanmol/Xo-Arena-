@@ -26,6 +26,7 @@ import {
   runTransaction,
   deleteDoc,
   writeBatch,
+  increment,
   Unsubscribe
 } from 'firebase/firestore';
 import {
@@ -33,6 +34,8 @@ import {
   ref,
   set,
   get,
+  update,
+  runTransaction as rtdbRunTransaction,
   onValue,
   onDisconnect,
   serverTimestamp as rtdbServerTimestamp
@@ -1916,6 +1919,11 @@ export function listenToLeaderboard(
 export const UPGRADE_UPI_ID = '7340986216@fam';
 export const DEFAULT_PREMIUM_PRICE_INR = 49;
 export const UPGRADE_AMOUNT_INR = DEFAULT_PREMIUM_PRICE_INR;
+// Configurable default Admin PIN (hashed before saving/verifying)
+export const DEFAULT_ADMIN_PIN = '1234';
+const STORAGE_KEY_ADMIN_PIN_HASH = 'xo_admin_pin_hash';
+const STORAGE_KEY_QR_IMAGE_URL = 'premium_qr_image_url';
+const STORAGE_KEY_AD_ANALYTICS = 'unity_ads_analytics_cache';
 const ADMIN_LOCK_TTL_MS = 45000;
 const ADMIN_PASS_SALT = 'xo_arena_admin_v1:';
 const ADMIN_PASS_SHA256 = 'ae38bcb0983f540143f05668c8dcef0faffd1bb39a024e51ebbb071fed5387dc';
@@ -1924,6 +1932,13 @@ const UPI_ID_REGEX = /^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9]{2,32}$/;
 export interface AppPaymentConfig {
   priceInr: number;
   upiId: string;
+  qrImageUrl: string;
+}
+
+export interface UnityAdsAnalytics {
+  totalShown: number;
+  totalCompleted: number;
+  updatedAt?: number;
 }
 
 export interface AdminDeviceLockRecord {
@@ -1931,6 +1946,17 @@ export interface AdminDeviceLockRecord {
   uid: string;
   email: string;
   lockedAt: number;
+}
+
+export function isValidQrImageSource(src: string): boolean {
+  const clean = (src || '').trim();
+  if (!clean) return true; // empty means use auto-generated UPI QR
+  if (clean.length > 350000) return false;
+  return (
+    clean.startsWith('data:image/') ||
+    clean.startsWith('https://') ||
+    clean.startsWith('http://')
+  );
 }
 
 export function isValidUpiId(upiId: string): boolean {
@@ -2087,19 +2113,59 @@ export function buildUpiPaymentUrl(
   return `upi://pay?pa=${encodeURIComponent(cleanUpi)}&pn=${encodeURIComponent('XO Arena')}&am=${safeAmount}&cu=INR&tn=${encodeURIComponent('XO Arena Ad-Free Upgrade')}`;
 }
 
-export async function verifyAdminPassword(candidate: string): Promise<boolean> {
-  if (!candidate) return false;
-  try {
+async function hashAdminSecret(value: string): Promise<string> {
+  const input = `${ADMIN_PASS_SALT}${value}`;
+  if (typeof crypto !== 'undefined' && crypto.subtle && typeof crypto.subtle.digest === 'function') {
     const encoder = new TextEncoder();
-    const data = encoder.encode(`${ADMIN_PASS_SALT}${candidate}`);
+    const data = encoder.encode(input);
     const digest = await crypto.subtle.digest('SHA-256', data);
-    const hex = Array.from(new Uint8Array(digest))
+    return Array.from(new Uint8Array(digest))
       .map((b) => b.toString(16).padStart(2, '0'))
       .join('');
-    return hex === ADMIN_PASS_SHA256;
-  } catch {
-    return false;
   }
+  // Deterministic lightweight fallback hash for non-HTTPS WebViews without crypto.subtle
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  return `fb_${(h1 >>> 0).toString(16)}_${(h2 >>> 0).toString(16)}`;
+}
+
+export async function verifyAdminPassword(candidate: string): Promise<boolean> {
+  const clean = (candidate || '').trim();
+  if (!clean) return false;
+  try {
+    const candidateHash = await hashAdminSecret(clean);
+    const savedPinHash = storage.get<string>(STORAGE_KEY_ADMIN_PIN_HASH, '');
+
+    if (savedPinHash) {
+      if (candidateHash === savedPinHash) return true;
+      // Also allow legacy master password hash so the owner is never locked out
+      if (candidateHash === ADMIN_PASS_SHA256) return true;
+      return false;
+    }
+
+    // Default configurable PIN ("1234") or legacy master password hash
+    const defaultPinHash = await hashAdminSecret(DEFAULT_ADMIN_PIN);
+    if (candidateHash === defaultPinHash || candidateHash === ADMIN_PASS_SHA256) {
+      return true;
+    }
+    return false;
+  } catch {
+    return clean === DEFAULT_ADMIN_PIN;
+  }
+}
+
+export async function updateAdminPin(newPin: string): Promise<void> {
+  const clean = (newPin || '').trim();
+  if (clean.length < 4 || clean.length > 24) {
+    throw new Error('PIN/Password must be between 4 and 24 characters.');
+  }
+  const hashed = await hashAdminSecret(clean);
+  storage.set(STORAGE_KEY_ADMIN_PIN_HASH, hashed);
 }
 
 export function listenToAppPaymentConfig(
@@ -2107,19 +2173,21 @@ export function listenToAppPaymentConfig(
 ): Unsubscribe {
   const cachedPriceRaw = Number(storage.get<number>('premium_price_inr', DEFAULT_PREMIUM_PRICE_INR));
   const cachedUpiRaw = storage.get<string>('premium_upi_id', UPGRADE_UPI_ID);
+  const cachedQrRaw = storage.get<string>(STORAGE_KEY_QR_IMAGE_URL, '');
 
   let currentPrice =
     Number.isFinite(cachedPriceRaw) && cachedPriceRaw >= 1 && cachedPriceRaw <= 9999
       ? Math.round(cachedPriceRaw)
       : DEFAULT_PREMIUM_PRICE_INR;
   let currentUpi = isValidUpiId(cachedUpiRaw) ? cachedUpiRaw.trim() : UPGRADE_UPI_ID;
+  let currentQr = isValidQrImageSource(cachedQrRaw) ? cachedQrRaw.trim() : '';
 
-  onConfigChange({ priceInr: currentPrice, upiId: currentUpi });
+  onConfigChange({ priceInr: currentPrice, upiId: currentUpi, qrImageUrl: currentQr });
 
   let unsubFirestore: Unsubscribe = () => {};
   let unsubRtdb: Unsubscribe = () => {};
 
-  const applyConfig = (rawPrice?: any, rawUpi?: any) => {
+  const applyConfig = (rawPrice?: any, rawUpi?: any, rawQr?: any) => {
     let changed = false;
 
     if (rawPrice !== undefined) {
@@ -2140,8 +2208,17 @@ export function listenToAppPaymentConfig(
       }
     }
 
+    if (typeof rawQr === 'string' && isValidQrImageSource(rawQr)) {
+      const cleanQr = rawQr.trim();
+      if (cleanQr !== currentQr) {
+        currentQr = cleanQr;
+        storage.set(STORAGE_KEY_QR_IMAGE_URL, cleanQr);
+        changed = true;
+      }
+    }
+
     if (changed) {
-      onConfigChange({ priceInr: currentPrice, upiId: currentUpi });
+      onConfigChange({ priceInr: currentPrice, upiId: currentUpi, qrImageUrl: currentQr });
     }
   };
 
@@ -2151,7 +2228,7 @@ export function listenToAppPaymentConfig(
       (snap) => {
         if (snap.exists()) {
           const data = snap.data();
-          applyConfig(data.premiumPriceINR, data.upiId);
+          applyConfig(data.premiumPriceINR, data.upiId, data.qrImageUrl);
         }
       },
       () => {}
@@ -2167,7 +2244,7 @@ export function listenToAppPaymentConfig(
         if (snap.exists()) {
           const val = snap.val();
           if (val && typeof val === 'object') {
-            applyConfig(val.premiumPriceINR, val.upiId);
+            applyConfig(val.premiumPriceINR, val.upiId, val.qrImageUrl);
           }
         }
       },
@@ -2224,7 +2301,7 @@ export async function updatePremiumPriceINR(newPrice: number, currentUpiId?: str
   }
 
   try {
-    await set(ref(rtdb, '/app_config'), {
+    await update(ref(rtdb, '/app_config'), {
       premiumPriceINR: safePrice,
       upiId: safeUpi,
       updatedAt: Date.now()
@@ -2277,7 +2354,7 @@ export async function updateLiveUpiId(newUpiId: string, currentPrice?: number): 
   }
 
   try {
-    await set(ref(rtdb, '/app_config'), {
+    await update(ref(rtdb, '/app_config'), {
       upiId: cleanUpi,
       premiumPriceINR: safePrice,
       updatedAt: Date.now()
@@ -2292,6 +2369,188 @@ export async function updateLiveUpiId(newUpiId: string, currentPrice?: number): 
   }
 
   return cleanUpi;
+}
+
+export async function updateLiveQrImage(
+  qrImageUrl: string,
+  currentPrice?: number,
+  currentUpiId?: string
+): Promise<string> {
+  const cleanQr = (qrImageUrl || '').trim();
+  if (cleanQr && !isValidQrImageSource(cleanQr)) {
+    throw new Error('Use a valid image URL (https://...) or a compressed image under 350KB.');
+  }
+
+  const cachedPrice = Number(storage.get<number>('premium_price_inr', DEFAULT_PREMIUM_PRICE_INR));
+  const safePrice =
+    Number.isFinite(Number(currentPrice)) && Number(currentPrice) >= 1
+      ? Math.round(Number(currentPrice))
+      : Number.isFinite(cachedPrice) && cachedPrice >= 1
+      ? Math.round(cachedPrice)
+      : DEFAULT_PREMIUM_PRICE_INR;
+
+  const cachedUpi = storage.get<string>('premium_upi_id', UPGRADE_UPI_ID);
+  const safeUpi = isValidUpiId(currentUpiId || '')
+    ? (currentUpiId as string).trim()
+    : isValidUpiId(cachedUpi)
+    ? cachedUpi.trim()
+    : UPGRADE_UPI_ID;
+
+  storage.set(STORAGE_KEY_QR_IMAGE_URL, cleanQr);
+
+  let savedRemotely = false;
+  const errors: string[] = [];
+
+  try {
+    await setDoc(
+      doc(db, 'app_config', 'settings'),
+      {
+        qrImageUrl: cleanQr,
+        upiId: safeUpi,
+        premiumPriceINR: safePrice,
+        updatedBy: auth.currentUser?.email || ADMIN_EMAIL,
+        updatedAt: serverTimestamp()
+      },
+      { merge: true }
+    );
+    savedRemotely = true;
+  } catch (e: any) {
+    errors.push(e?.message || 'Firestore blocked');
+  }
+
+  try {
+    await update(ref(rtdb, '/app_config'), {
+      qrImageUrl: cleanQr,
+      upiId: safeUpi,
+      premiumPriceINR: safePrice,
+      updatedAt: Date.now()
+    });
+    savedRemotely = true;
+  } catch (e: any) {
+    errors.push(e?.message || 'RTDB blocked');
+  }
+
+  if (!savedRemotely && errors.length > 0) {
+    throw new Error(`Sign in with ${ADMIN_EMAIL} to sync QR image globally.`);
+  }
+
+  return cleanQr;
+}
+
+export async function incrementUnityAdAnalytics(type: 'shown' | 'completed'): Promise<void> {
+  try {
+    const field = type === 'completed' ? 'totalCompleted' : 'totalShown';
+    const now = Date.now();
+
+    // Instant local cache increment
+    try {
+      const cached = storage.get<UnityAdsAnalytics>(STORAGE_KEY_AD_ANALYTICS, {
+        totalShown: 0,
+        totalCompleted: 0,
+        updatedAt: 0
+      });
+      const updatedCache: UnityAdsAnalytics = {
+        totalShown: Math.max(0, Number(cached?.totalShown || 0)) + (field === 'totalShown' ? 1 : 0),
+        totalCompleted:
+          Math.max(0, Number(cached?.totalCompleted || 0)) + (field === 'totalCompleted' ? 1 : 0),
+        updatedAt: now
+      };
+      storage.set(STORAGE_KEY_AD_ANALYTICS, updatedCache);
+    } catch {
+      // ignore local storage error
+    }
+
+    // Global RTDB atomic increment
+    try {
+      await rtdbRunTransaction(ref(rtdb, `/analytics/unity_ads/${field}`), (current) => {
+        const val = typeof current === 'number' && Number.isFinite(current) && current >= 0 ? current : 0;
+        return val + 1;
+      });
+      await set(ref(rtdb, '/analytics/unity_ads/updatedAt'), now);
+    } catch {
+      // ignore if offline or rules not deployed yet
+    }
+
+    // Global Firestore mirror atomic increment
+    try {
+      await setDoc(
+        doc(db, 'analytics', 'unity_ads'),
+        {
+          [field]: increment(1),
+          updatedAt: now
+        },
+        { merge: true }
+      );
+    } catch {
+      // ignore if offline or rules not deployed yet
+    }
+  } catch {
+    // Analytics must never throw or disturb gameplay
+  }
+}
+
+export function listenToUnityAdAnalytics(
+  onUpdate: (stats: UnityAdsAnalytics) => void
+): Unsubscribe {
+  const cached = storage.get<UnityAdsAnalytics>(STORAGE_KEY_AD_ANALYTICS, {
+    totalShown: 0,
+    totalCompleted: 0,
+    updatedAt: 0
+  });
+  let current: UnityAdsAnalytics = {
+    totalShown: Math.max(0, Number(cached?.totalShown || 0)),
+    totalCompleted: Math.max(0, Number(cached?.totalCompleted || 0)),
+    updatedAt: Number(cached?.updatedAt || 0)
+  };
+  onUpdate(current);
+
+  const applyStats = (raw: any) => {
+    if (!raw || typeof raw !== 'object') return;
+    const shown = Math.max(current.totalShown, Number(raw.totalShown || 0));
+    const completed = Math.max(current.totalCompleted, Number(raw.totalCompleted || 0));
+    const updatedAt = Math.max(current.updatedAt || 0, Number(raw.updatedAt || 0));
+    if (
+      shown !== current.totalShown ||
+      completed !== current.totalCompleted ||
+      updatedAt !== current.updatedAt
+    ) {
+      current = { totalShown: shown, totalCompleted: completed, updatedAt };
+      storage.set(STORAGE_KEY_AD_ANALYTICS, current);
+      onUpdate(current);
+    }
+  };
+
+  let unsubRtdb: Unsubscribe = () => {};
+  let unsubFs: Unsubscribe = () => {};
+
+  try {
+    unsubRtdb = onValue(
+      ref(rtdb, '/analytics/unity_ads'),
+      (snap) => {
+        if (snap.exists()) applyStats(snap.val());
+      },
+      () => {}
+    );
+  } catch {
+    // ignore
+  }
+
+  try {
+    unsubFs = onSnapshot(
+      doc(db, 'analytics', 'unity_ads'),
+      (snap) => {
+        if (snap.exists()) applyStats(snap.data());
+      },
+      () => {}
+    );
+  } catch {
+    // ignore
+  }
+
+  return () => {
+    unsubRtdb();
+    unsubFs();
+  };
 }
 
 export async function submitUpgradeRequest(params: {

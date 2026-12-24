@@ -322,7 +322,11 @@ public class MainActivity extends BridgeActivity {
             UnityAds.show(MainActivity.this, UNITY_PLACEMENT_ID, new UnityAdsShowOptions(), new IUnityAdsShowListener() {
                 @Override
                 public void onUnityAdsShowStart(String placementId) {
-                    Log.d(TAG, "Unity Ad show started: " + placementId);
+                    mainHandler.post(() -> {
+                        Log.d(TAG, "Unity Ad show started: " + placementId);
+                        String reqId = activeAdRequestId != null ? activeAdRequestId : requestId;
+                        dispatchUnityAdEvent(reqId, "started", placementId != null ? placementId : UNITY_PLACEMENT_ID);
+                    });
                 }
 
                 @Override

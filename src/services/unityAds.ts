@@ -50,6 +50,32 @@ class UnityAdsService {
   private lastFailedAttemptAt = 0;
   private readonly RETRY_COOLDOWN_MS = 8000;
   private activeCleanup: (() => void) | null = null;
+  private onAdShownCallback: (() => void) | null = null;
+  private onAdCompletedCallback: (() => void) | null = null;
+
+  setAnalyticsCallbacks(callbacks: {
+    onAdShown?: () => void;
+    onAdCompleted?: () => void;
+  }): void {
+    this.onAdShownCallback = callbacks.onAdShown || null;
+    this.onAdCompletedCallback = callbacks.onAdCompleted || null;
+  }
+
+  private safeNotifyShown(): void {
+    try {
+      this.onAdShownCallback?.();
+    } catch {
+      // never disrupt gameplay or ads
+    }
+  }
+
+  private safeNotifyCompleted(): void {
+    try {
+      this.onAdCompletedCallback?.();
+    } catch {
+      // never disrupt gameplay or ads
+    }
+  }
 
   getCompletedMatchesCount(): number {
     try {
@@ -295,7 +321,9 @@ class UnityAdsService {
         typeof window.Android.showAd === 'function'
       ) {
         try {
+          this.safeNotifyShown();
           window.Android.showAd();
+          this.safeNotifyCompleted();
           return Promise.resolve({
             shown: true,
             completed: true,
@@ -319,18 +347,27 @@ class UnityAdsService {
       return new Promise<UnityAdOutcome>((resolve) => {
         const requestId = `unity_req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         let settled = false;
+        let impressionCounted = false;
 
         const handleUnityAdEvent = (event: Event) => {
           try {
             const detail = (
               event as CustomEvent<{
                 requestId?: string;
-                status?: 'completed' | 'skipped' | 'failed' | 'blocked';
+                status?: 'started' | 'completed' | 'skipped' | 'failed' | 'blocked';
                 detail?: string;
               }>
             ).detail;
 
             if (!detail || detail.requestId !== requestId) return;
+
+            if (detail.status === 'started') {
+              if (!impressionCounted) {
+                impressionCounted = true;
+                this.safeNotifyShown();
+              }
+              return;
+            }
 
             if (detail.status === 'blocked') {
               finish({
@@ -343,6 +380,13 @@ class UnityAdsService {
             }
 
             if (detail.status === 'completed' || detail.status === 'skipped') {
+              if (!impressionCounted) {
+                impressionCounted = true;
+                this.safeNotifyShown();
+              }
+              if (detail.status === 'completed') {
+                this.safeNotifyCompleted();
+              }
               finish({
                 shown: true,
                 completed: detail.status === 'completed',

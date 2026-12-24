@@ -6,14 +6,19 @@ import {
   ADMIN_EMAIL,
   claimAdminDeviceLock,
   isAuthorizedAdminUser,
+  isValidQrImageSource,
   isValidUpiId,
   listenToAllRegisteredUsers,
+  listenToUnityAdAnalytics,
   listenToUpgradeRequests,
   refreshAdminSessionLock,
   releaseAdminDeviceLock,
   releaseAdminSessionLock,
   reviewUpgradeRequest,
   setUserPremiumStatus,
+  UnityAdsAnalytics,
+  updateAdminPin,
+  updateLiveQrImage,
   updateLiveUpiId,
   updatePremiumPriceINR,
   UPGRADE_UPI_ID,
@@ -21,22 +26,27 @@ import {
 } from '../services/firebase';
 import { sound } from '../services/sound';
 import {
+  BarChart3,
   Check,
   CheckCircle2,
   Crown,
   Database,
-  Edit3,
   Eye,
   EyeOff,
   Gift,
   Image as ImageIcon,
   IndianRupee,
   KeyRound,
+  Link2,
   Lock,
   LogIn,
+  PlayCircle,
+  QrCode,
+  RotateCcw,
   Search,
   Send,
   ShieldCheck,
+  Upload,
   Users,
   X,
   XCircle
@@ -49,10 +59,86 @@ interface AdminPanelModalProps {
   initialUnlocked?: boolean;
   premiumPrice: number;
   upiId: string;
+  qrImageUrl?: string;
   onPriceUpdated: (newPrice: number) => void;
   onUpiUpdated: (newUpiId: string) => void;
+  onQrUpdated?: (newQrUrl: string) => void;
   onOpenAuth?: () => void;
   onToast: (msg: string, type?: 'info' | 'success' | 'error') => void;
+}
+
+const DARK = {
+  backdrop: 'rgba(0, 0, 0, 0.65)',
+  shell: '#0f172a',
+  card: '#1e293b',
+  input: '#0b1220',
+  border: '#334155',
+  text: '#f8fafc',
+  muted: '#94a3b8',
+  accent: '#3b82f6',
+  accentHover: '#2563eb',
+  success: '#22c55e',
+  danger: '#ef4444',
+  amber: '#f59e0b'
+};
+
+function compressQrFileToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const rawDataUrl = ev.target?.result;
+      if (typeof rawDataUrl !== 'string') {
+        reject(new Error('Could not read image file.'));
+        return;
+      }
+
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxDim = 512;
+          let width = img.width || maxDim;
+          let height = img.height || maxDim;
+          if (width > height && width > maxDim) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else if (height > maxDim) {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            reject(new Error('Could not process image.'));
+            return;
+          }
+
+          // White backing keeps transparent PNG QR codes crisp and scannable
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, width, height);
+          ctx.drawImage(img, 0, 0, width, height);
+
+          let out = canvas.toDataURL('image/jpeg', 0.8);
+          if (out.length > 340000) {
+            out = canvas.toDataURL('image/jpeg', 0.62);
+          }
+          if (out.length > 340000) {
+            reject(new Error('Image is still too large after compression. Choose a smaller QR image.'));
+            return;
+          }
+          resolve(out);
+        } catch {
+          reject(new Error('Failed to compress QR image.'));
+        }
+      };
+      img.onerror = () => reject(new Error('Invalid image file.'));
+      img.src = rawDataUrl;
+    };
+    reader.onerror = () => reject(new Error('Could not read selected file.'));
+    reader.readAsDataURL(file);
+  });
 }
 
 export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
@@ -62,29 +148,45 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   initialUnlocked = false,
   premiumPrice,
   upiId = UPGRADE_UPI_ID,
+  qrImageUrl = '',
   onPriceUpdated,
   onUpiUpdated,
+  onQrUpdated,
   onOpenAuth,
   onToast
 }) => {
   const [isUnlocked, setIsUnlocked] = useState(initialUnlocked);
-  const [passwordInput, setPasswordInput] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [passwordError, setPasswordError] = useState('');
-  const [isCheckingPassword, setIsCheckingPassword] = useState(false);
+  const [pinInput, setPinInput] = useState('');
+  const [showPin, setShowPin] = useState(false);
+  const [pinError, setPinError] = useState('');
+  const [isVerifyingPin, setIsVerifyingPin] = useState(false);
 
-  const [section, setSection] = useState<'requests' | 'users' | 'pricing'>('pricing');
+  const [section, setSection] = useState<'overview' | 'requests' | 'users'>('overview');
   const [requests, setRequests] = useState<UpgradeRequest[]>([]);
   const [reqFilter, setReqFilter] = useState<'pending' | 'approved' | 'rejected' | 'all'>('pending');
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [userSearch, setUserSearch] = useState('');
 
-  // Pricing & UPI State
+  // Analytics State
+  const [adStats, setAdStats] = useState<UnityAdsAnalytics>({
+    totalShown: 0,
+    totalCompleted: 0,
+    updatedAt: 0
+  });
+
+  // Pricing, UPI & QR State
   const [priceInput, setPriceInput] = useState(String(premiumPrice));
   const [isSavingPrice, setIsSavingPrice] = useState(false);
-  const [isEditingUpi, setIsEditingUpi] = useState(false);
   const [upiInput, setUpiInput] = useState(upiId || UPGRADE_UPI_ID);
   const [isSavingUpi, setIsSavingUpi] = useState(false);
+  const [qrUrlInput, setQrUrlInput] = useState(
+    qrImageUrl && !qrImageUrl.startsWith('data:') ? qrImageUrl : ''
+  );
+  const [isSavingQr, setIsSavingQr] = useState(false);
+
+  // Change PIN State
+  const [newPinInput, setNewPinInput] = useState('');
+  const [isSavingPin, setIsSavingPin] = useState(false);
 
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [previewImg, setPreviewImg] = useState<string | null>(null);
@@ -94,33 +196,44 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
   const isFirebaseAdmin = isAuthorizedAdminUser(currentUser);
   const activeUpi = (upiId || UPGRADE_UPI_ID).trim() || UPGRADE_UPI_ID;
+  const activeQr = (qrImageUrl || '').trim();
   const pendingRequests = requests.filter((r) => r.status === 'pending');
   const pendingCount = pendingRequests.length;
   const latestPending = pendingRequests[0] || null;
+  const completionRate =
+    adStats.totalShown > 0
+      ? Math.min(100, Math.round((adStats.totalCompleted / adStats.totalShown) * 100))
+      : 0;
 
   useEffect(() => {
     setPriceInput(String(premiumPrice));
   }, [premiumPrice]);
 
   useEffect(() => {
-    if (!isEditingUpi) {
-      setUpiInput(activeUpi);
+    setUpiInput(activeUpi);
+  }, [activeUpi]);
+
+  useEffect(() => {
+    if (activeQr && !activeQr.startsWith('data:')) {
+      setQrUrlInput(activeQr);
+    } else if (!activeQr) {
+      setQrUrlInput('');
     }
-  }, [activeUpi, isEditingUpi]);
+  }, [activeQr]);
 
   useEffect(() => {
     if (!isOpen) {
       setIsUnlocked(false);
-      setPasswordInput('');
-      setPasswordError('');
+      setPinInput('');
+      setPinError('');
+      setNewPinInput('');
       setSessionNotice('');
       setNeedsAdminSignIn(false);
       setPreviewImg(null);
-      setIsEditingUpi(false);
       return;
     }
     setIsUnlocked(Boolean(initialUnlocked));
-    setSection('pricing');
+    setSection('overview');
   }, [isOpen, initialUnlocked]);
 
   useEffect(() => {
@@ -130,10 +243,15 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     let active = true;
     let unsubRequests: (() => void) | null = null;
     let unsubUsers: (() => void) | null = null;
+    let unsubAnalytics: (() => void) | null = null;
     let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
     setSessionNotice('');
     setNeedsAdminSignIn(!isFirebaseAdmin);
+
+    unsubAnalytics = listenToUnityAdAnalytics((stats) => {
+      if (active) setAdStats(stats);
+    });
 
     const startListeners = () => {
       unsubRequests = listenToUpgradeRequests(
@@ -157,9 +275,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         (list) => {
           if (active) setUsers(list);
         },
-        () => {
-          // keep UI calm if users list is momentarily offline
-        }
+        () => {}
       );
     };
 
@@ -184,6 +300,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       if (heartbeatTimer) clearInterval(heartbeatTimer);
       if (unsubRequests) unsubRequests();
       if (unsubUsers) unsubUsers();
+      if (unsubAnalytics) unsubAnalytics();
       if (isFirebaseAdmin) {
         releaseAdminSessionLock(sessionId);
       }
@@ -195,37 +312,46 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const handleUnlockSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     sound.playClick();
-    setPasswordError('');
-    setIsCheckingPassword(true);
+    setPinError('');
+    setIsVerifyingPin(true);
     try {
-      const ok = await verifyAdminPassword(passwordInput.trim());
+      const ok = await verifyAdminPassword(pinInput.trim());
       if (ok) {
-        await claimAdminDeviceLock(currentUser);
+        try {
+          await claimAdminDeviceLock(currentUser);
+        } catch {
+          // do not block unlock if offline
+        }
         setIsUnlocked(true);
-        setPasswordInput('');
-        onToast('Admin device verified & locked!', 'success');
+        setPinInput('');
+        onToast('Admin Panel unlocked!', 'success');
       } else {
-        setPasswordError('Incorrect admin password. Please try again.');
+        setPinError('Incorrect PIN/Password. Try again.');
       }
     } finally {
-      setIsCheckingPassword(false);
+      setIsVerifyingPin(false);
     }
   };
 
-  const filteredRequests = requests.filter((req) => {
-    if (reqFilter === 'all') return true;
-    return req.status === reqFilter;
-  });
-
-  const filteredUsers = users.filter((u) => {
-    const q = userSearch.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      (u.displayName || '').toLowerCase().includes(q) ||
-      String(u.numericUid || '').includes(q) ||
-      u.uid.toLowerCase().includes(q)
-    );
-  });
+  const handleSaveNewPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    sound.playClick();
+    const clean = newPinInput.trim();
+    if (clean.length < 4 || clean.length > 24) {
+      onToast('PIN must be 4–24 characters.', 'error');
+      return;
+    }
+    setIsSavingPin(true);
+    try {
+      await updateAdminPin(clean);
+      setNewPinInput('');
+      onToast('Admin PIN updated securely!', 'success');
+    } catch (err: any) {
+      onToast(err?.message || 'Could not update PIN.', 'error');
+    } finally {
+      setIsSavingPin(false);
+    }
+  };
 
   const handleDecision = async (req: UpgradeRequest, decision: 'approved' | 'rejected') => {
     sound.playClick();
@@ -234,7 +360,9 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       await reviewUpgradeRequest(
         req.uid,
         decision,
-        decision === 'rejected' ? 'UTR payment could not be verified. Please check & resubmit.' : undefined
+        decision === 'rejected'
+          ? 'UTR payment could not be verified. Please check & resubmit.'
+          : undefined
       );
       onToast(
         decision === 'approved'
@@ -284,20 +412,15 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       onToast(`Premium Price updated live to ₹${saved}!`, 'success');
     } catch (err: any) {
       onPriceUpdated(parsed);
-      onToast(err?.message || 'Price saved locally; sign in as admin to sync globally.', 'error');
+      onToast(err?.message || 'Saved locally; sign in as admin to sync globally.', 'error');
     } finally {
       setIsSavingPrice(false);
     }
   };
 
-  const handleSaveUpi = async () => {
+  const handleSaveUpi = async (e: React.FormEvent) => {
+    e.preventDefault();
     sound.playClick();
-    if (!isEditingUpi) {
-      setUpiInput(activeUpi);
-      setIsEditingUpi(true);
-      return;
-    }
-
     const cleaned = upiInput.trim();
     if (!isValidUpiId(cleaned)) {
       onToast('Enter a valid UPI ID (e.g. 7340986216@fam).', 'error');
@@ -308,14 +431,74 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     try {
       const saved = await updateLiveUpiId(cleaned, premiumPrice);
       onUpiUpdated(saved);
-      setIsEditingUpi(false);
-      onToast(`Live UPI ID updated to ${saved}!`, 'success');
+      onToast(`Live UPI ID synced: ${saved}`, 'success');
     } catch (err: any) {
       onUpiUpdated(cleaned);
-      setIsEditingUpi(false);
-      onToast(err?.message || 'UPI saved locally; sign in as admin to sync globally.', 'error');
+      onToast(err?.message || 'Saved locally; sign in as admin to sync globally.', 'error');
     } finally {
       setIsSavingUpi(false);
+    }
+  };
+
+  const handleQrFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      onToast('Please choose a valid QR image file.', 'error');
+      return;
+    }
+
+    setIsSavingQr(true);
+    try {
+      const dataUrl = await compressQrFileToDataUrl(file);
+      const saved = await updateLiveQrImage(dataUrl, premiumPrice, activeUpi);
+      onQrUpdated?.(saved);
+      setQrUrlInput('');
+      onToast('QR Code image uploaded & synced globally!', 'success');
+    } catch (err: any) {
+      onToast(err?.message || 'Could not upload QR image.', 'error');
+    } finally {
+      setIsSavingQr(false);
+    }
+  };
+
+  const handleSaveQrUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    sound.playClick();
+    const cleaned = qrUrlInput.trim();
+    if (!cleaned || !isValidQrImageSource(cleaned)) {
+      onToast('Enter a valid image URL starting with https://', 'error');
+      return;
+    }
+
+    setIsSavingQr(true);
+    try {
+      const saved = await updateLiveQrImage(cleaned, premiumPrice, activeUpi);
+      onQrUpdated?.(saved);
+      onToast('QR Code URL synced globally!', 'success');
+    } catch (err: any) {
+      onQrUpdated?.(cleaned);
+      onToast(err?.message || 'Saved locally; sign in as admin to sync globally.', 'error');
+    } finally {
+      setIsSavingQr(false);
+    }
+  };
+
+  const handleResetQr = async () => {
+    sound.playClick();
+    setIsSavingQr(true);
+    try {
+      await updateLiveQrImage('', premiumPrice, activeUpi);
+      onQrUpdated?.('');
+      setQrUrlInput('');
+      onToast('Reset to auto-generated UPI QR code.', 'info');
+    } catch (err: any) {
+      onQrUpdated?.('');
+      setQrUrlInput('');
+      onToast(err?.message || 'Reset locally; sign in as admin to sync globally.', 'error');
+    } finally {
+      setIsSavingQr(false);
     }
   };
 
@@ -333,34 +516,53 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     }
   };
 
+  const filteredRequests = requests.filter((req) =>
+    reqFilter === 'all' ? true : req.status === reqFilter
+  );
+
+  const filteredUsers = users.filter((u) => {
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      (u.displayName || '').toLowerCase().includes(q) ||
+      String(u.numericUid || '').includes(q) ||
+      u.uid.toLowerCase().includes(q)
+    );
+  });
+
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+      style={{ backgroundColor: DARK.backdrop }}
+    >
       <div
-        className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-t-[32px] sm:rounded-[32px] p-5 flex flex-col gap-3.5 border-2"
+        className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] p-5 flex flex-col gap-3.5 border-2"
         style={{
-          backgroundColor: 'var(--bg-card)',
-          borderColor: 'var(--border-subtle)'
+          backgroundColor: DARK.shell,
+          borderColor: DARK.border,
+          color: DARK.text
         }}
       >
-        {/* Top Header matching reference screenshot */}
+        {/* Header */}
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div
-              className="w-12 h-12 rounded-2xl flex items-center justify-center text-white flex-shrink-0 shadow-sm"
+              className="w-11 h-11 rounded-2xl flex items-center justify-center text-white flex-shrink-0"
               style={{
-                background: 'linear-gradient(145deg, #2563eb, #0ea5e9)'
+                background: 'linear-gradient(145deg, #2563eb, #0284c7)',
+                borderBottom: '3px solid #1e3a8a'
               }}
             >
-              <ShieldCheck size={24} strokeWidth={2.4} />
+              <ShieldCheck size={22} strokeWidth={2.4} />
             </div>
             <div className="min-w-0">
-              <h3 className="font-display font-bold text-xl leading-tight truncate" style={{ color: 'var(--text-main)' }}>
+              <h3 className="font-display font-bold text-lg leading-tight truncate" style={{ color: DARK.text }}>
                 Admin Center
               </h3>
-              <p className="text-[11px] font-medium leading-snug truncate" style={{ color: 'var(--text-muted)' }}>
+              <p className="text-[11px] font-medium truncate" style={{ color: DARK.muted }}>
                 {isUnlocked
-                  ? `Live Control · Authorized (${currentUser?.email || ADMIN_EMAIL})`
-                  : 'Device Verification Required'}
+                  ? `Live Control · ${currentUser?.email || 'Local Session'}`
+                  : 'PIN / Password Login'}
               </p>
             </div>
           </div>
@@ -372,108 +574,120 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               onClose();
             }}
             aria-label="Close Admin Center"
-            className="w-10 h-10 rounded-2xl flex items-center justify-center cursor-pointer flex-shrink-0 active:scale-95 transition-transform"
-            style={{ backgroundColor: 'var(--bg-surface-elevated)', color: 'var(--text-main)' }}
+            className="w-10 h-10 rounded-2xl flex items-center justify-center cursor-pointer flex-shrink-0 border"
+            style={{
+              backgroundColor: DARK.card,
+              borderColor: DARK.border,
+              color: DARK.text
+            }}
           >
-            <X size={18} strokeWidth={2.6} />
+            <X size={18} strokeWidth={2.5} />
           </button>
         </div>
 
-        {/* Password Gate (First-Time Device Claim Only) */}
+        {/* PIN / Password Gate */}
         {!isUnlocked ? (
           <form onSubmit={handleUnlockSubmit} className="flex flex-col gap-3 pt-1">
             <div
               className="p-5 rounded-2xl border flex flex-col items-center text-center gap-2"
               style={{
-                backgroundColor: 'var(--bg-surface-elevated)',
-                borderColor: 'var(--border-subtle)'
+                backgroundColor: DARK.card,
+                borderColor: DARK.border
               }}
             >
               <div
-                className="w-12 h-12 rounded-2xl flex items-center justify-center mb-1"
-                style={{ backgroundColor: 'var(--bg-card)', color: 'var(--accent-primary)' }}
+                className="w-12 h-12 rounded-2xl flex items-center justify-center mb-1 border"
+                style={{
+                  backgroundColor: DARK.input,
+                  borderColor: DARK.border,
+                  color: '#60a5fa'
+                }}
               >
-                <KeyRound size={24} strokeWidth={2.3} />
+                <KeyRound size={22} strokeWidth={2.3} />
               </div>
-              <div className="font-display font-bold text-base" style={{ color: 'var(--text-main)' }}>
-                Authorize This Admin Device
+              <div className="font-display font-bold text-base" style={{ color: DARK.text }}>
+                Enter Admin PIN
               </div>
-              <p className="text-xs font-medium leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                Enter the Admin Password once to permanently lock Admin Center access to this phone.
+              <p className="text-xs font-medium leading-relaxed" style={{ color: DARK.muted }}>
+                Unlock Admin Center to manage QR code, UPI ID, upgrade requests, and global Unity Ads analytics.
               </p>
             </div>
 
             <div className="relative">
               <input
-                type={showPassword ? 'text' : 'password'}
-                value={passwordInput}
+                type={showPin ? 'text' : 'password'}
+                value={pinInput}
                 onChange={(e) => {
-                  setPasswordInput(e.target.value);
-                  setPasswordError('');
+                  setPinInput(e.target.value);
+                  setPinError('');
                 }}
-                placeholder="Enter admin password"
+                placeholder="Enter PIN or Password"
                 autoComplete="off"
+                autoFocus
                 required
-                className="w-full h-12 pl-4 pr-11 rounded-2xl border-2 text-sm font-bold outline-none focus:border-[#2563eb]"
+                className="w-full h-12 pl-4 pr-11 rounded-2xl border-2 text-sm font-mono font-bold outline-none focus:border-blue-500"
                 style={{
-                  backgroundColor: 'var(--bg-surface-elevated)',
-                  borderColor: passwordError ? 'var(--danger)' : 'var(--border-subtle)',
-                  color: 'var(--text-main)'
+                  backgroundColor: DARK.input,
+                  borderColor: pinError ? DARK.danger : DARK.border,
+                  color: DARK.text
                 }}
               />
               <button
                 type="button"
-                onClick={() => setShowPassword((prev) => !prev)}
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                onClick={() => setShowPin((prev) => !prev)}
+                aria-label={showPin ? 'Hide PIN' : 'Show PIN'}
                 className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer"
-                style={{ color: 'var(--text-muted)' }}
+                style={{ color: DARK.muted }}
               >
-                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                {showPin ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>
             </div>
 
-            {passwordError && (
-              <div className="text-xs font-bold text-rose-500 text-center">{passwordError}</div>
+            {pinError && (
+              <div className="text-xs font-bold text-center" style={{ color: '#f87171' }}>
+                {pinError}
+              </div>
             )}
 
             <button
               type="submit"
-              disabled={isCheckingPassword}
-              className="w-full h-12 rounded-2xl text-white font-display font-bold text-sm flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition-transform disabled:opacity-60"
+              disabled={isVerifyingPin}
+              className="w-full h-12 rounded-2xl text-white font-display font-bold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
               style={{
-                background: 'linear-gradient(135deg, #2563eb, #0ea5e9)'
+                background: 'linear-gradient(135deg, #2563eb, #0284c7)',
+                borderBottom: '4px solid #1e3a8a'
               }}
             >
               <Lock size={16} strokeWidth={2.5} />
-              <span>{isCheckingPassword ? 'Verifying...' : 'Verify & Lock This Device'}</span>
+              <span>{isVerifyingPin ? 'Verifying...' : 'Unlock Admin Panel'}</span>
             </button>
           </form>
         ) : (
           <>
-            {/* Status Banner (Soft Green when Firebase Admin connected; Clean Sign-In prompt otherwise) */}
+            {/* Connection Banner */}
             {!needsAdminSignIn ? (
               <div
                 className="px-3.5 py-2.5 rounded-2xl border flex items-center gap-2.5 text-xs font-semibold"
                 style={{
-                  backgroundColor: 'rgba(22, 163, 74, 0.08)',
-                  borderColor: 'rgba(22, 163, 74, 0.45)',
-                  color: '#15803d'
+                  backgroundColor: 'rgba(34, 197, 94, 0.12)',
+                  borderColor: 'rgba(34, 197, 94, 0.45)',
+                  color: '#4ade80'
                 }}
               >
-                <CheckCircle2 size={18} strokeWidth={2.4} className="text-emerald-600 flex-shrink-0" />
-                <span className="truncate">Authorized Admin Access · Firebase Connected</span>
+                <CheckCircle2 size={17} strokeWidth={2.4} className="flex-shrink-0" />
+                <span className="truncate">Authorized Admin · Firebase Live Sync Active</span>
               </div>
             ) : (
               <div
                 className="px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-2 text-xs"
                 style={{
-                  backgroundColor: 'rgba(245, 158, 11, 0.1)',
+                  backgroundColor: 'rgba(245, 158, 11, 0.12)',
                   borderColor: 'rgba(245, 158, 11, 0.45)',
-                  color: 'var(--text-main)'
+                  color: '#fde68a'
                 }}
               >
                 <span className="font-medium leading-snug">
-                  Sign in as <span className="font-mono font-bold">{ADMIN_EMAIL}</span> for live sync.
+                  Sign in as <span className="font-mono font-bold">{ADMIN_EMAIL}</span> to sync globally.
                 </span>
                 {onOpenAuth && (
                   <button
@@ -496,45 +710,113 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               <div
                 className="px-3.5 py-2.5 rounded-2xl border text-[11px] font-semibold"
                 style={{
-                  backgroundColor: 'rgba(244,63,94,0.08)',
-                  borderColor: 'var(--danger)',
-                  color: 'var(--danger)'
+                  backgroundColor: 'rgba(239, 68, 68, 0.12)',
+                  borderColor: DARK.danger,
+                  color: '#fca5a5'
                 }}
               >
                 {sessionNotice}
               </div>
             )}
 
-            {/* Rounded Segmented 3-Tab Navigation Bar */}
+            {/* Global Unity Ads Analytics Card (always visible at top) */}
             <div
-              className="grid grid-cols-[1fr_0.85fr_1.15fr] items-center gap-1 p-1.5 rounded-full border"
+              className="p-3.5 rounded-2xl border flex flex-col gap-2.5"
               style={{
-                backgroundColor: 'var(--bg-surface-elevated)',
-                borderColor: 'var(--border-subtle)'
+                backgroundColor: DARK.card,
+                borderColor: DARK.border
+              }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <BarChart3 size={16} strokeWidth={2.4} style={{ color: '#60a5fa' }} />
+                  <span className="font-display font-bold text-xs uppercase tracking-wider" style={{ color: DARK.text }}>
+                    Global Unity Ads Analytics
+                  </span>
+                </div>
+                <span className="text-[11px] font-mono font-bold" style={{ color: '#4ade80' }}>
+                  {completionRate}% Complete
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div
+                  className="p-3 rounded-xl border flex items-center gap-2.5"
+                  style={{ backgroundColor: DARK.input, borderColor: DARK.border }}
+                >
+                  <PlayCircle size={20} strokeWidth={2.2} style={{ color: '#38bdf8' }} className="flex-shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold uppercase tracking-wide" style={{ color: DARK.muted }}>
+                      Ads Shown
+                    </div>
+                    <div className="font-display font-bold text-lg leading-tight tabular-nums" style={{ color: DARK.text }}>
+                      {adStats.totalShown.toLocaleString()}
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  className="p-3 rounded-xl border flex items-center gap-2.5"
+                  style={{ backgroundColor: DARK.input, borderColor: DARK.border }}
+                >
+                  <CheckCircle2 size={20} strokeWidth={2.2} style={{ color: '#4ade80' }} className="flex-shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold uppercase tracking-wide" style={{ color: DARK.muted }}>
+                      Completed
+                    </div>
+                    <div className="font-display font-bold text-lg leading-tight tabular-nums" style={{ color: DARK.text }}>
+                      {adStats.totalCompleted.toLocaleString()}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Segmented Tab Bar */}
+            <div
+              className="grid grid-cols-3 gap-1 p-1 rounded-2xl border"
+              style={{
+                backgroundColor: DARK.card,
+                borderColor: DARK.border
               }}
             >
               <button
                 type="button"
                 onClick={() => {
                   sound.playClick();
+                  setSection('overview');
+                }}
+                className="h-9 px-2 rounded-xl font-display font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                style={{
+                  backgroundColor: section === 'overview' ? DARK.accent : 'transparent',
+                  color: section === 'overview' ? '#ffffff' : DARK.muted
+                }}
+              >
+                <IndianRupee size={13} strokeWidth={2.5} />
+                <span className="truncate">Pay & QR</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  sound.playClick();
                   setSection('requests');
                 }}
-                className={`h-9 px-2 rounded-full font-display font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                  section === 'requests' ? 'text-white shadow-sm' : ''
-                }`}
-                style={
-                  section === 'requests'
-                    ? { backgroundColor: 'var(--accent-primary)' }
-                    : { color: 'var(--text-main)' }
-                }
+                className="h-9 px-2 rounded-xl font-display font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                style={{
+                  backgroundColor: section === 'requests' ? DARK.accent : 'transparent',
+                  color: section === 'requests' ? '#ffffff' : DARK.muted
+                }}
               >
-                <ShieldCheck size={14} strokeWidth={2.3} className="flex-shrink-0" />
+                <ShieldCheck size={14} strokeWidth={2.3} />
                 <span className="truncate">Requests</span>
                 {pendingCount > 0 && (
                   <span
-                    className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold flex items-center justify-center flex-shrink-0 ${
-                      section === 'requests' ? 'bg-white text-rose-600' : 'bg-rose-500 text-white'
-                    }`}
+                    className="min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold flex items-center justify-center"
+                    style={{
+                      backgroundColor: section === 'requests' ? '#ffffff' : DARK.danger,
+                      color: section === 'requests' ? DARK.danger : '#ffffff'
+                    }}
                   >
                     {pendingCount}
                   </span>
@@ -547,138 +829,187 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   sound.playClick();
                   setSection('users');
                 }}
-                className={`h-9 px-2 rounded-full font-display font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                  section === 'users' ? 'text-white shadow-sm' : ''
-                }`}
-                style={
-                  section === 'users'
-                    ? { backgroundColor: 'var(--accent-primary)' }
-                    : { color: 'var(--text-main)' }
-                }
-              >
-                <Users size={14} strokeWidth={2.3} className="flex-shrink-0" />
-                <span className="truncate">Users</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  sound.playClick();
-                  setSection('pricing');
+                className="h-9 px-2 rounded-xl font-display font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                style={{
+                  backgroundColor: section === 'users' ? DARK.accent : 'transparent',
+                  color: section === 'users' ? '#ffffff' : DARK.muted
                 }}
-                className={`h-9 px-2.5 rounded-full font-display font-bold text-xs flex items-center justify-center gap-1 cursor-pointer transition-colors ${
-                  section === 'pricing' ? 'text-white shadow-sm' : ''
-                }`}
-                style={
-                  section === 'pricing'
-                    ? { backgroundColor: 'var(--accent-primary)' }
-                    : { color: 'var(--text-main)' }
-                }
               >
-                <IndianRupee size={13} strokeWidth={2.5} className="flex-shrink-0" />
-                <span className="truncate">Pricing & UPI</span>
+                <Users size={14} strokeWidth={2.3} />
+                <span className="truncate">Users</span>
               </button>
             </div>
 
-            {/* TAB 3 (DEFAULT): PRICING & UPI — Matching Reference Screenshot */}
-            {section === 'pricing' && (
+            {/* TAB: PAY, UPI, QR UPLOAD & SECURITY */}
+            {section === 'overview' && (
               <div className="flex flex-col gap-3">
-                {/* Card 1: UPI Configuration */}
+                {/* Global QR Code Upload / URL Sync Card */}
                 <div
-                  className="p-4 rounded-[22px] border flex flex-col gap-3"
-                  style={{
-                    backgroundColor: 'var(--bg-surface-elevated)',
-                    borderColor: 'var(--border-subtle)'
-                  }}
+                  className="p-4 rounded-2xl border flex flex-col gap-3"
+                  style={{ backgroundColor: DARK.card, borderColor: DARK.border }}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <Send size={17} strokeWidth={2.3} style={{ color: 'var(--text-main)' }} />
-                      <span className="font-display font-bold text-sm" style={{ color: 'var(--text-main)' }}>
-                        UPI Configuration
+                      <QrCode size={17} strokeWidth={2.3} style={{ color: '#60a5fa' }} />
+                      <span className="font-display font-bold text-sm" style={{ color: DARK.text }}>
+                        Global Payment QR Code
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        sound.playClick();
-                        if (isEditingUpi) {
-                          setUpiInput(activeUpi);
-                          setIsEditingUpi(false);
-                        } else {
-                          setUpiInput(activeUpi);
-                          setIsEditingUpi(true);
-                        }
-                      }}
-                      className="text-xs font-display font-bold text-blue-600 flex items-center gap-1 cursor-pointer"
-                    >
-                      <Edit3 size={13} strokeWidth={2.4} />
-                      <span>{isEditingUpi ? 'Cancel' : 'Edit'}</span>
-                    </button>
+                    {activeQr && (
+                      <button
+                        type="button"
+                        disabled={isSavingQr}
+                        onClick={handleResetQr}
+                        className="text-[11px] font-display font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        style={{ color: '#fca5a5' }}
+                      >
+                        <RotateCcw size={12} strokeWidth={2.5} />
+                        <span>Reset</span>
+                      </button>
+                    )}
                   </div>
 
-                  <div className="flex items-center justify-between gap-2.5">
-                    {isEditingUpi ? (
-                      <input
-                        type="text"
-                        value={upiInput}
-                        onChange={(e) => setUpiInput(e.target.value.replace(/\s+/g, ''))}
-                        placeholder="7340986216@fam"
-                        autoCapitalize="none"
-                        autoCorrect="off"
-                        className="flex-1 min-w-0 h-10 px-3 rounded-xl border-2 text-xs font-mono font-bold outline-none focus:border-blue-500"
+                  <div className="flex items-center gap-3">
+                    <div
+                      className="w-20 h-20 rounded-xl bg-white border flex items-center justify-center overflow-hidden flex-shrink-0 p-1"
+                      style={{ borderColor: DARK.border }}
+                    >
+                      {activeQr ? (
+                        <img
+                          src={activeQr}
+                          alt="Active Payment QR"
+                          className="w-full h-full object-contain rounded"
+                        />
+                      ) : (
+                        <div className="text-[10px] font-bold text-center text-slate-600 leading-tight px-1">
+                          Auto UPI QR Active
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex-1 min-w-0 flex flex-col gap-2">
+                      <label
+                        className="h-9 px-3 rounded-xl font-display font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer text-white"
                         style={{
-                          backgroundColor: 'var(--bg-card)',
-                          borderColor: 'var(--border-subtle)',
-                          color: 'var(--text-main)'
+                          backgroundColor: isSavingQr ? '#475569' : '#2563eb'
+                        }}
+                      >
+                        <Upload size={14} strokeWidth={2.5} />
+                        <span>{isSavingQr ? 'Syncing...' : 'Upload QR Image'}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          disabled={isSavingQr}
+                          onChange={handleQrFileUpload}
+                          className="hidden"
+                        />
+                      </label>
+                      <div className="text-[10px] leading-snug" style={{ color: DARK.muted }}>
+                        Synced live to every player&apos;s Upgrade screen.
+                      </div>
+                    </div>
+                  </div>
+
+                  <form onSubmit={handleSaveQrUrl} className="flex items-center gap-2">
+                    <div className="relative flex-1 min-w-0">
+                      <Link2
+                        size={14}
+                        strokeWidth={2.3}
+                        className="absolute left-3 top-1/2 -translate-y-1/2"
+                        style={{ color: DARK.muted }}
+                      />
+                      <input
+                        type="url"
+                        value={qrUrlInput}
+                        onChange={(e) => setQrUrlInput(e.target.value)}
+                        placeholder="Or paste QR image URL (https://...)"
+                        className="w-full h-9 pl-8 pr-3 rounded-xl border text-xs outline-none focus:border-blue-500"
+                        style={{
+                          backgroundColor: DARK.input,
+                          borderColor: DARK.border,
+                          color: DARK.text
                         }}
                       />
-                    ) : (
-                      <div className="min-w-0 flex-1 text-xs font-medium truncate" style={{ color: 'var(--text-muted)' }}>
-                        Current UPI ID:{' '}
-                        <span className="font-mono font-bold" style={{ color: 'var(--text-main)' }}>
-                          {activeUpi}
-                        </span>
-                      </div>
-                    )}
-
+                    </div>
                     <button
-                      type="button"
-                      disabled={isSavingUpi}
-                      onClick={handleSaveUpi}
-                      className="h-10 px-4 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] active:scale-95 transition-transform text-white font-display font-bold text-xs flex-shrink-0 cursor-pointer disabled:opacity-60"
+                      type="submit"
+                      disabled={isSavingQr || !qrUrlInput.trim()}
+                      className="h-9 px-3 rounded-xl text-white font-display font-bold text-xs cursor-pointer disabled:opacity-50 flex-shrink-0"
+                      style={{ backgroundColor: '#0284c7' }}
                     >
-                      {isSavingUpi ? 'Saving...' : isEditingUpi ? 'Save UPI' : 'Update UPI'}
+                      Save URL
                     </button>
-                  </div>
+                  </form>
                 </div>
 
-                {/* Card 2: Premium / Ad-Free Price */}
+                {/* Global UPI ID Input Card */}
                 <form
-                  onSubmit={handleSavePrice}
-                  className="p-4 rounded-[22px] border flex flex-col gap-3"
-                  style={{
-                    backgroundColor: 'var(--bg-surface-elevated)',
-                    borderColor: 'var(--border-subtle)'
-                  }}
+                  onSubmit={handleSaveUpi}
+                  className="p-4 rounded-2xl border flex flex-col gap-2.5"
+                  style={{ backgroundColor: DARK.card, borderColor: DARK.border }}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <Gift size={17} strokeWidth={2.3} style={{ color: 'var(--text-main)' }} />
-                      <span className="font-display font-bold text-sm" style={{ color: 'var(--text-main)' }}>
+                      <Send size={16} strokeWidth={2.3} style={{ color: '#60a5fa' }} />
+                      <span className="font-display font-bold text-sm" style={{ color: DARK.text }}>
+                        Global UPI ID
+                      </span>
+                    </div>
+                    <span className="text-[10px] font-mono truncate max-w-[140px]" style={{ color: DARK.muted }}>
+                      {activeUpi}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={upiInput}
+                      onChange={(e) => setUpiInput(e.target.value.replace(/\s+/g, ''))}
+                      placeholder="7340986216@fam"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      required
+                      className="flex-1 min-w-0 h-10 px-3 rounded-xl border text-xs font-mono font-bold outline-none focus:border-blue-500"
+                      style={{
+                        backgroundColor: DARK.input,
+                        borderColor: DARK.border,
+                        color: DARK.text
+                      }}
+                    />
+                    <button
+                      type="submit"
+                      disabled={isSavingUpi}
+                      className="h-10 px-4 rounded-xl text-white font-display font-bold text-xs flex-shrink-0 cursor-pointer disabled:opacity-60"
+                      style={{ backgroundColor: '#2563eb' }}
+                    >
+                      {isSavingUpi ? 'Saving...' : 'Update UPI'}
+                    </button>
+                  </div>
+                </form>
+
+                {/* Premium / Ad-Free Price Card */}
+                <form
+                  onSubmit={handleSavePrice}
+                  className="p-4 rounded-2xl border flex flex-col gap-2.5"
+                  style={{ backgroundColor: DARK.card, borderColor: DARK.border }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Gift size={16} strokeWidth={2.3} style={{ color: '#fbbf24' }} />
+                      <span className="font-display font-bold text-sm" style={{ color: DARK.text }}>
                         Premium / Ad-Free Price
                       </span>
                     </div>
-                    <span className="text-[11px] font-mono font-bold" style={{ color: 'var(--text-muted)' }}>
+                    <span className="text-[11px] font-mono font-bold" style={{ color: DARK.muted }}>
                       Live: ₹{premiumPrice}
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex items-center gap-2">
                     <div className="relative flex-1 min-w-0">
                       <span
                         className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold pointer-events-none"
-                        style={{ color: 'var(--text-main)' }}
+                        style={{ color: DARK.text }}
                       >
                         ₹
                       </span>
@@ -690,38 +1021,35 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                         value={priceInput}
                         onChange={(e) => setPriceInput(e.target.value)}
                         required
-                        className="w-full h-10 pl-7 pr-3 rounded-xl border-2 text-sm font-mono font-bold outline-none focus:border-blue-500"
+                        className="w-full h-10 pl-7 pr-3 rounded-xl border text-sm font-mono font-bold outline-none focus:border-blue-500"
                         style={{
-                          backgroundColor: 'var(--bg-card)',
-                          borderColor: 'var(--border-subtle)',
-                          color: 'var(--text-main)'
+                          backgroundColor: DARK.input,
+                          borderColor: DARK.border,
+                          color: DARK.text
                         }}
                       />
                     </div>
-
                     <button
                       type="submit"
                       disabled={isSavingPrice}
-                      className="h-10 px-4 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] active:scale-95 transition-transform text-white font-display font-bold text-xs flex-shrink-0 cursor-pointer disabled:opacity-60"
+                      className="h-10 px-4 rounded-xl text-white font-display font-bold text-xs flex-shrink-0 cursor-pointer disabled:opacity-60"
+                      style={{ backgroundColor: '#2563eb' }}
                     >
                       {isSavingPrice ? 'Saving...' : 'Update Price'}
                     </button>
                   </div>
                 </form>
 
-                {/* Card 3: Recent Upgrade Requests Preview */}
+                {/* Latest Pending Request Quick Review */}
                 <div
-                  className="p-4 rounded-[22px] border flex flex-col gap-2.5"
-                  style={{
-                    backgroundColor: 'var(--bg-surface-elevated)',
-                    borderColor: 'var(--border-subtle)'
-                  }}
+                  className="p-4 rounded-2xl border flex flex-col gap-2.5"
+                  style={{ backgroundColor: DARK.card, borderColor: DARK.border }}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <Users size={17} strokeWidth={2.3} style={{ color: 'var(--text-main)' }} />
-                      <span className="font-display font-bold text-sm" style={{ color: 'var(--text-main)' }}>
-                        Recent Upgrade Requests
+                      <Users size={16} strokeWidth={2.3} style={{ color: '#60a5fa' }} />
+                      <span className="font-display font-bold text-sm" style={{ color: DARK.text }}>
+                        Pending Requests ({pendingCount})
                       </span>
                     </div>
                     {pendingCount > 0 && (
@@ -732,7 +1060,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                           setReqFilter('pending');
                           setSection('requests');
                         }}
-                        className="text-[11px] font-display font-bold text-blue-600 cursor-pointer"
+                        className="text-[11px] font-display font-bold cursor-pointer"
+                        style={{ color: '#60a5fa' }}
                       >
                         View all
                       </button>
@@ -741,11 +1070,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
                   {latestPending ? (
                     <div className="flex flex-col gap-2.5">
-                      <div className="text-xs font-medium break-words" style={{ color: 'var(--text-main)' }}>
-                        User: <span className="font-bold">{latestPending.displayName}</span>
-                        {' · '}UTR: <span className="font-mono font-bold">{latestPending.utrNumber}</span>
+                      <div className="text-xs font-medium break-words" style={{ color: DARK.text }}>
+                        <span className="font-bold">{latestPending.displayName}</span>
+                        {' · '}UTR:{' '}
+                        <span className="font-mono font-bold">{latestPending.utrNumber}</span>
                         {' · '}
-                        <span className="font-bold" style={{ color: 'var(--accent-primary)' }}>
+                        <span className="font-bold" style={{ color: '#60a5fa' }}>
                           ₹{latestPending.amount || premiumPrice}
                         </span>
                       </div>
@@ -755,7 +1085,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                           type="button"
                           disabled={busyUid === latestPending.uid}
                           onClick={() => handleDecision(latestPending, 'approved')}
-                          className="h-9 px-4 rounded-xl bg-[#22c55e] hover:bg-[#16a34a] active:scale-95 transition-transform text-white font-display font-bold text-xs cursor-pointer disabled:opacity-50"
+                          className="h-9 px-4 rounded-xl text-white font-display font-bold text-xs cursor-pointer disabled:opacity-50"
+                          style={{ backgroundColor: DARK.success }}
                         >
                           Approve
                         </button>
@@ -763,34 +1094,64 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                           type="button"
                           disabled={busyUid === latestPending.uid}
                           onClick={() => handleDecision(latestPending, 'rejected')}
-                          className="h-9 px-4 rounded-xl bg-[#ef4444] hover:bg-[#dc2626] active:scale-95 transition-transform text-white font-display font-bold text-xs cursor-pointer disabled:opacity-50"
+                          className="h-9 px-4 rounded-xl text-white font-display font-bold text-xs cursor-pointer disabled:opacity-50"
+                          style={{ backgroundColor: DARK.danger }}
                         >
                           Reject
                         </button>
                       </div>
                     </div>
                   ) : (
-                    <div className="text-xs font-medium py-1" style={{ color: 'var(--text-muted)' }}>
+                    <div className="text-xs font-medium" style={{ color: DARK.muted }}>
                       No pending upgrade requests right now.
                     </div>
                   )}
                 </div>
+
+                {/* Change Admin PIN */}
+                <form
+                  onSubmit={handleSaveNewPin}
+                  className="p-3.5 rounded-2xl border flex items-center gap-2"
+                  style={{ backgroundColor: DARK.card, borderColor: DARK.border }}
+                >
+                  <KeyRound size={15} strokeWidth={2.3} style={{ color: DARK.muted }} className="flex-shrink-0" />
+                  <input
+                    type="password"
+                    value={newPinInput}
+                    onChange={(e) => setNewPinInput(e.target.value)}
+                    placeholder="New Admin PIN (min 4 chars)"
+                    autoComplete="new-password"
+                    className="flex-1 min-w-0 h-9 px-3 rounded-xl border text-xs font-mono outline-none focus:border-blue-500"
+                    style={{
+                      backgroundColor: DARK.input,
+                      borderColor: DARK.border,
+                      color: DARK.text
+                    }}
+                  />
+                  <button
+                    type="submit"
+                    disabled={isSavingPin || newPinInput.trim().length < 4}
+                    className="h-9 px-3 rounded-xl text-white font-display font-bold text-xs flex-shrink-0 cursor-pointer disabled:opacity-50"
+                    style={{ backgroundColor: '#334155' }}
+                  >
+                    {isSavingPin ? '...' : 'Set PIN'}
+                  </button>
+                </form>
               </div>
             )}
 
-            {/* TAB 1: FULL PAYMENT REQUESTS */}
+            {/* TAB: PAYMENT REQUESTS */}
             {section === 'requests' && (
               <div className="flex flex-col gap-3">
                 <div
                   className="grid grid-cols-4 gap-1 p-1 rounded-2xl border"
-                  style={{
-                    backgroundColor: 'var(--bg-surface-elevated)',
-                    borderColor: 'var(--border-subtle)'
-                  }}
+                  style={{ backgroundColor: DARK.card, borderColor: DARK.border }}
                 >
                   {(['pending', 'approved', 'rejected', 'all'] as const).map((tab) => {
                     const count =
-                      tab === 'all' ? requests.length : requests.filter((r) => r.status === tab).length;
+                      tab === 'all'
+                        ? requests.length
+                        : requests.filter((r) => r.status === tab).length;
                     const active = reqFilter === tab;
                     return (
                       <button
@@ -800,14 +1161,11 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                           sound.playClick();
                           setReqFilter(tab);
                         }}
-                        className={`h-8 rounded-xl font-display font-bold text-[10px] capitalize cursor-pointer ${
-                          active ? 'text-white shadow-sm' : ''
-                        }`}
-                        style={
-                          active
-                            ? { backgroundColor: 'var(--accent-primary)' }
-                            : { color: 'var(--text-muted)' }
-                        }
+                        className="h-8 rounded-xl font-display font-bold text-[10px] capitalize cursor-pointer"
+                        style={{
+                          backgroundColor: active ? DARK.accent : 'transparent',
+                          color: active ? '#ffffff' : DARK.muted
+                        }}
                       >
                         {tab} ({count})
                       </button>
@@ -817,11 +1175,11 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
                 {filteredRequests.length === 0 ? (
                   <div
-                    className="py-8 text-center text-xs font-semibold rounded-[22px] border"
+                    className="py-8 text-center text-xs font-semibold rounded-2xl border"
                     style={{
-                      backgroundColor: 'var(--bg-surface-elevated)',
-                      borderColor: 'var(--border-subtle)',
-                      color: 'var(--text-muted)'
+                      backgroundColor: DARK.card,
+                      borderColor: DARK.border,
+                      color: DARK.muted
                     }}
                   >
                     No {reqFilter === 'all' ? '' : reqFilter} upgrade requests found.
@@ -831,29 +1189,34 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     {filteredRequests.map((req) => (
                       <div
                         key={req.uid}
-                        className="p-3.5 rounded-[22px] border flex flex-col gap-2.5"
-                        style={{
-                          backgroundColor: 'var(--bg-surface-elevated)',
-                          borderColor: 'var(--border-subtle)'
-                        }}
+                        className="p-3.5 rounded-2xl border flex flex-col gap-2.5"
+                        style={{ backgroundColor: DARK.card, borderColor: DARK.border }}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <div className="font-display font-bold text-sm truncate" style={{ color: 'var(--text-main)' }}>
+                            <div className="font-display font-bold text-sm truncate" style={{ color: DARK.text }}>
                               {req.displayName} {req.numericUid ? `#${req.numericUid}` : ''}
                             </div>
-                            <div className="text-[11px] font-mono truncate" style={{ color: 'var(--text-muted)' }}>
+                            <div className="text-[11px] font-mono truncate" style={{ color: DARK.muted }}>
                               {req.email || req.uid}
                             </div>
                           </div>
                           <span
-                            className={`text-[10px] font-display font-bold uppercase px-2 py-0.5 rounded-lg flex-shrink-0 ${
-                              req.status === 'approved'
-                                ? 'bg-emerald-500/15 text-emerald-600'
-                                : req.status === 'rejected'
-                                ? 'bg-rose-500/15 text-rose-500'
-                                : 'bg-amber-500/15 text-amber-600'
-                            }`}
+                            className="text-[10px] font-display font-bold uppercase px-2 py-0.5 rounded-lg flex-shrink-0"
+                            style={{
+                              backgroundColor:
+                                req.status === 'approved'
+                                  ? 'rgba(34, 197, 94, 0.18)'
+                                  : req.status === 'rejected'
+                                  ? 'rgba(239, 68, 68, 0.18)'
+                                  : 'rgba(245, 158, 11, 0.18)',
+                              color:
+                                req.status === 'approved'
+                                  ? '#4ade80'
+                                  : req.status === 'rejected'
+                                  ? '#f87171'
+                                  : '#fbbf24'
+                            }}
                           >
                             {req.status}
                           </span>
@@ -861,12 +1224,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
                         <div
                           className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs"
-                          style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
+                          style={{ backgroundColor: DARK.input, borderColor: DARK.border }}
                         >
-                          <span className="font-mono font-bold truncate" style={{ color: 'var(--text-main)' }}>
+                          <span className="font-mono font-bold truncate" style={{ color: DARK.text }}>
                             UTR: {req.utrNumber}
                           </span>
-                          <span className="font-display font-bold flex-shrink-0" style={{ color: 'var(--accent-primary)' }}>
+                          <span className="font-display font-bold flex-shrink-0" style={{ color: '#60a5fa' }}>
                             ₹{req.amount || premiumPrice}
                           </span>
                         </div>
@@ -877,12 +1240,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                             onClick={() => setPreviewImg(req.screenshotDataUrl || null)}
                             className="h-9 px-3 rounded-xl border flex items-center justify-center gap-1.5 text-xs font-display font-bold cursor-pointer"
                             style={{
-                              backgroundColor: 'var(--bg-card)',
-                              borderColor: 'var(--border-subtle)',
-                              color: 'var(--text-main)'
+                              backgroundColor: DARK.input,
+                              borderColor: DARK.border,
+                              color: DARK.text
                             }}
                           >
-                            <ImageIcon size={14} strokeWidth={2.5} style={{ color: 'var(--accent-primary)' }} />
+                            <ImageIcon size={14} strokeWidth={2.5} style={{ color: '#60a5fa' }} />
                             <span>View Payment Screenshot</span>
                           </button>
                         )}
@@ -892,7 +1255,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                             type="button"
                             disabled={busyUid === req.uid || req.status === 'approved'}
                             onClick={() => handleDecision(req, 'approved')}
-                            className="flex-1 h-9 rounded-xl bg-[#22c55e] hover:bg-[#16a34a] text-white font-display font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            className="flex-1 h-9 rounded-xl text-white font-display font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            style={{ backgroundColor: DARK.success }}
                           >
                             <Check size={14} strokeWidth={2.8} />
                             <span>{req.status === 'approved' ? 'Approved' : 'Approve'}</span>
@@ -902,7 +1266,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                             type="button"
                             disabled={busyUid === req.uid || req.status === 'rejected'}
                             onClick={() => handleDecision(req, 'rejected')}
-                            className="flex-1 h-9 rounded-xl bg-[#ef4444] hover:bg-[#dc2626] text-white font-display font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            className="flex-1 h-9 rounded-xl text-white font-display font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            style={{ backgroundColor: DARK.danger }}
                           >
                             <XCircle size={14} strokeWidth={2.5} />
                             <span>{req.status === 'rejected' ? 'Rejected' : 'Reject'}</span>
@@ -915,7 +1280,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               </div>
             )}
 
-            {/* TAB 2: MANAGE REGISTERED USERS */}
+            {/* TAB: REGISTERED USERS */}
             {section === 'users' && (
               <div className="flex flex-col gap-3">
                 <div className="relative">
@@ -923,7 +1288,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     size={16}
                     strokeWidth={2.5}
                     className="absolute left-3.5 top-1/2 -translate-y-1/2"
-                    style={{ color: 'var(--text-muted)' }}
+                    style={{ color: DARK.muted }}
                   />
                   <input
                     type="text"
@@ -932,20 +1297,20 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     placeholder="Search player name or #UID"
                     className="w-full h-11 pl-10 pr-4 rounded-2xl border text-xs font-bold outline-none focus:border-blue-500"
                     style={{
-                      backgroundColor: 'var(--bg-surface-elevated)',
-                      borderColor: 'var(--border-subtle)',
-                      color: 'var(--text-main)'
+                      backgroundColor: DARK.card,
+                      borderColor: DARK.border,
+                      color: DARK.text
                     }}
                   />
                 </div>
 
                 {filteredUsers.length === 0 ? (
                   <div
-                    className="py-8 text-center text-xs font-semibold rounded-[22px] border"
+                    className="py-8 text-center text-xs font-semibold rounded-2xl border"
                     style={{
-                      backgroundColor: 'var(--bg-surface-elevated)',
-                      borderColor: 'var(--border-subtle)',
-                      color: 'var(--text-muted)'
+                      backgroundColor: DARK.card,
+                      borderColor: DARK.border,
+                      color: DARK.muted
                     }}
                   >
                     No registered users found.
@@ -959,16 +1324,19 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                           key={u.uid}
                           className="p-3 rounded-2xl border flex items-center justify-between gap-2"
                           style={{
-                            backgroundColor: 'var(--bg-surface-elevated)',
-                            borderColor: active ? 'var(--success)' : 'var(--border-subtle)'
+                            backgroundColor: DARK.card,
+                            borderColor: active ? DARK.success : DARK.border
                           }}
                         >
                           <div className="min-w-0">
-                            <div className="font-display font-bold text-sm truncate flex items-center gap-1.5" style={{ color: 'var(--text-main)' }}>
+                            <div
+                              className="font-display font-bold text-sm truncate flex items-center gap-1.5"
+                              style={{ color: DARK.text }}
+                            >
                               <span className="truncate">{u.displayName}</span>
-                              {active && <Crown size={13} className="text-amber-500 flex-shrink-0" />}
+                              {active && <Crown size={13} style={{ color: DARK.amber }} className="flex-shrink-0" />}
                             </div>
-                            <div className="text-[11px] font-mono" style={{ color: 'var(--text-muted)' }}>
+                            <div className="text-[11px] font-mono" style={{ color: DARK.muted }}>
                               #{u.numericUid || '-'} · LVL {u.level || 1}
                             </div>
                           </div>
@@ -977,9 +1345,11 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                             type="button"
                             disabled={busyUid === u.uid}
                             onClick={() => handleToggleUserPremium(u)}
-                            className={`h-9 px-3 rounded-xl font-display font-bold text-[11px] flex-shrink-0 cursor-pointer disabled:opacity-50 ${
-                              active ? 'bg-rose-500/15 text-rose-500' : 'bg-[#22c55e] text-white'
-                            }`}
+                            className="h-9 px-3 rounded-xl font-display font-bold text-[11px] flex-shrink-0 cursor-pointer disabled:opacity-50"
+                            style={{
+                              backgroundColor: active ? 'rgba(239, 68, 68, 0.2)' : DARK.success,
+                              color: active ? '#fca5a5' : '#ffffff'
+                            }}
                           >
                             {busyUid === u.uid ? '...' : active ? 'Remove Ad-Free' : 'Grant Ad-Free'}
                           </button>
@@ -991,32 +1361,31 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               </div>
             )}
 
-            {/* Footer Sync Strip matching reference screenshot */}
+            {/* Footer Status */}
             <div
               className="px-3.5 py-2.5 rounded-2xl border flex items-center gap-2 text-xs font-medium"
               style={{
-                backgroundColor: 'var(--bg-surface-elevated)',
-                borderColor: 'var(--border-subtle)',
-                color: 'var(--text-muted)'
+                backgroundColor: DARK.card,
+                borderColor: DARK.border,
+                color: DARK.muted
               }}
             >
               <Database size={14} strokeWidth={2.2} className="flex-shrink-0" />
               <span className="truncate">
-                Live Database Sync · {pendingCount} Pending Request{pendingCount === 1 ? '' : 's'} ·{' '}
-                {needsAdminSignIn ? 'Sign In Required' : 'Active'}
+                Live Sync · {pendingCount} Pending · {needsAdminSignIn ? 'Sign In Required' : 'Connected'}
               </span>
             </div>
 
             <div className="flex items-center justify-between gap-2 px-1 -mt-1">
-              <span className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                Secure Session · Admin Device Verified
+              <span className="text-[11px] font-medium" style={{ color: DARK.muted }}>
+                Protected Admin Session
               </span>
               <button
                 type="button"
                 disabled={isResettingLock}
                 onClick={handleResetDeviceLock}
                 className="text-[10px] font-display font-bold cursor-pointer underline-offset-2 hover:underline"
-                style={{ color: 'var(--text-muted)' }}
+                style={{ color: DARK.muted }}
               >
                 {isResettingLock ? 'Resetting...' : 'Reset Device Lock'}
               </button>
@@ -1028,7 +1397,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       {/* Screenshot Zoom Preview */}
       {previewImg && (
         <div
-          className="fixed inset-0 z-[60] bg-black/85 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4"
+          style={{ backgroundColor: 'rgba(0, 0, 0, 0.85)' }}
           onClick={() => setPreviewImg(null)}
         >
           <img
