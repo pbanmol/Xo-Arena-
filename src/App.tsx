@@ -61,7 +61,8 @@ import {
   setupPresence,
   syncUserProfile,
   stabilizePermanentPlayerUids,
-  UPGRADE_UPI_ID
+  UPGRADE_UPI_ID,
+  isAuthorizedAdminUser
 } from './services/firebase';
 import { Header } from './components/Header';
 import { BottomNav } from './components/BottomNav';
@@ -1991,7 +1992,6 @@ export default function App() {
         onOpenAuth={() => setAuthModalOpen(true)}
         onGoHome={() => navigateToTab('home')}
         onOpenSettings={() => navigateToTab(activeTab === 'settings' ? 'home' : 'settings')}
-        onHiddenAdminTap={handleHiddenAdminTap}
         activeTab={activeTab}
         isLoggedIn={isSignedInAccount}
         userDisplayName={profile.displayName}
@@ -2199,7 +2199,10 @@ export default function App() {
             premiumPrice={premiumPrice}
             upgradeStatus={upgradeRequest?.status ?? null}
             onOpenUpgrade={() => setUpgradeModalOpen(true)}
-            onHiddenAdminTap={handleHiddenAdminTap}
+            isAdmin={isAuthorizedAdminUser(currentUser)}
+            onOpenAdmin={() => {
+              setAdminModalOpen(true);
+            }}
           />
         )}
       </main>

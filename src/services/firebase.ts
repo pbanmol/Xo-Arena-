@@ -63,7 +63,8 @@ export const rtdb = getDatabase(app);
 // State tracking
 let presenceHeartbeat: any = null;
 
-export const ADMIN_EMAIL = 'pbanmol025@gmail.com';
+export const ADMIN_UID = 'CzrvDLZhy5dy8cjsRbBPTPm9xrM2';
+export const ADMIN_EMAIL = 'anmolpreetsingh47902@gmail.com';
 const OWNER_EMAILS = ['pbanmol025@gmail.com', 'anmolpreetsingh47902@gmail.com'];
 
 function isOwnerAccount(email?: string | null): boolean {
@@ -72,8 +73,10 @@ function isOwnerAccount(email?: string | null): boolean {
 }
 
 export function isAuthorizedAdminUser(user?: User | null): boolean {
-  if (!user || user.isAnonymous || !user.email) return false;
-  return user.email.trim().toLowerCase() === ADMIN_EMAIL;
+  if (!user || user.isAnonymous) return false;
+  if (user.uid === ADMIN_UID) return true;
+  if (user.email && OWNER_EMAILS.includes(user.email.trim().toLowerCase())) return true;
+  return false;
 }
 
 /**

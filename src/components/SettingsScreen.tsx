@@ -1,7 +1,7 @@
 import React from 'react';
 import { AppTheme } from '../types/game';
 import { sound } from '../services/sound';
-import { Check, CheckCircle2, Crown, LogOut, Mail, Moon, Palette, RotateCcw, Smartphone, Sun, Volume2 } from 'lucide-react';
+import { Check, CheckCircle2, Crown, LogOut, Mail, Moon, Palette, RotateCcw, ShieldCheck, Smartphone, Sun, Volume2 } from 'lucide-react';
 
 interface SettingsScreenProps {
   currentTheme: AppTheme;
@@ -20,7 +20,8 @@ interface SettingsScreenProps {
   premiumPrice?: number;
   upgradeStatus?: 'pending' | 'approved' | 'rejected' | null;
   onOpenUpgrade: () => void;
-  onHiddenAdminTap?: () => void;
+  isAdmin?: boolean;
+  onOpenAdmin?: () => void;
 }
 
 const THEME_OPTIONS: {
@@ -56,23 +57,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   premiumPrice = 49,
   upgradeStatus,
   onOpenUpgrade,
-  onHiddenAdminTap
+  isAdmin,
+  onOpenAdmin
 }) => {
-  const versionTapRef = React.useRef({ count: 0, lastAt: 0 });
-
-  const handleVersionTap = () => {
-    if (!onHiddenAdminTap) return;
-    const now = Date.now();
-    if (now - versionTapRef.current.lastAt > 2500) {
-      versionTapRef.current.count = 0;
-    }
-    versionTapRef.current.lastAt = now;
-    versionTapRef.current.count += 1;
-    if (versionTapRef.current.count >= 7) {
-      versionTapRef.current.count = 0;
-      onHiddenAdminTap();
-    }
-  };
 
   return (
     <div className="flex flex-col gap-4 animate-in fade-in duration-200">
@@ -121,6 +108,46 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           {isPremium ? 'Active' : upgradeStatus === 'pending' ? 'Status' : 'Upgrade'}
         </button>
       </div>
+
+      {/* Admin Center Card (Authorized Admin Only) */}
+      {isAdmin && (
+        <div className="card-3d rounded-[26px] p-4.5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className="w-11 h-11 rounded-2xl flex items-center justify-center text-white flex-shrink-0"
+              style={{
+                background: 'linear-gradient(135deg, #2563eb, #0284c7)',
+                boxShadow: '0 4px 0 #1e3a8a'
+              }}
+            >
+              <ShieldCheck size={21} strokeWidth={2.5} />
+            </div>
+            <div className="min-w-0">
+              <div className="font-display font-bold text-sm truncate" style={{ color: 'var(--text-main)' }}>
+                Admin Center
+              </div>
+              <div className="text-[11px] font-medium truncate" style={{ color: 'var(--text-muted)' }}>
+                Live Control & Requests
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              sound.playClick();
+              onOpenAdmin?.();
+            }}
+            className="h-10 px-3.5 rounded-xl btn-3d text-white font-display font-bold text-xs flex-shrink-0 cursor-pointer"
+            style={{
+              background: 'linear-gradient(135deg, #2563eb, #0284c7)',
+              ['--btn-ledge' as any]: '#1e3a8a'
+            }}
+          >
+            Open
+          </button>
+        </div>
+      )}
 
       {/* Appearance: Light / Dark Mode Instant Switcher + 6 Pro Themes */}
       <div className="card-3d rounded-[26px] p-4.5 flex flex-col gap-4">
@@ -334,14 +361,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         </button>
       </div>
 
-      <button
-        type="button"
-        onClick={handleVersionTap}
-        className="w-full text-center text-[11px] font-display font-semibold tracking-wider py-2 cursor-pointer"
+      <div
+        className="w-full text-center text-[11px] font-display font-semibold tracking-wider py-2"
         style={{ color: 'var(--text-muted)' }}
       >
         XO ARENA v1.2.0 · MADE BY PBX
-      </button>
+      </div>
     </div>
   );
 };

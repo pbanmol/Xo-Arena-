@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React from 'react';
 import { AppTheme, TabScreen } from '../types/game';
 import { sound } from '../services/sound';
 import { Palette, Settings, Volume2, VolumeX } from 'lucide-react';
@@ -12,14 +12,10 @@ interface HeaderProps {
   onOpenAuth: () => void;
   onGoHome?: () => void;
   onOpenSettings?: () => void;
-  onHiddenAdminTap?: () => void;
   activeTab?: TabScreen;
   isLoggedIn: boolean;
   userDisplayName?: string;
 }
-
-const ADMIN_TAP_COUNT = 7;
-const ADMIN_TAP_WINDOW_MS = 4000;
 
 export const Header: React.FC<HeaderProps> = ({
   onThemeCycle,
@@ -27,25 +23,11 @@ export const Header: React.FC<HeaderProps> = ({
   onToggleSound,
   onGoHome,
   onOpenSettings,
-  onHiddenAdminTap,
   activeTab
 }) => {
   const isSettingsOpen = activeTab === 'settings';
-  const adminTapTimesRef = useRef<number[]>([]);
-
   const handleBrandTap = () => {
     sound.playClick();
-    if (onHiddenAdminTap) {
-      const now = Date.now();
-      const recent = adminTapTimesRef.current.filter((t) => now - t <= ADMIN_TAP_WINDOW_MS);
-      recent.push(now);
-      if (recent.length >= ADMIN_TAP_COUNT) {
-        adminTapTimesRef.current = [];
-        onHiddenAdminTap();
-        return;
-      }
-      adminTapTimesRef.current = recent;
-    }
     onGoHome?.();
   };
 

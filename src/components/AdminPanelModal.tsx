@@ -68,17 +68,17 @@ interface AdminPanelModalProps {
 }
 
 const DARK = {
-  backdrop: 'rgba(0, 0, 0, 0.65)',
-  shell: '#0f172a',
-  card: '#1e293b',
-  input: '#0b1220',
-  border: '#334155',
-  text: '#f8fafc',
-  muted: '#94a3b8',
-  accent: '#3b82f6',
-  accentHover: '#2563eb',
-  success: '#22c55e',
-  danger: '#ef4444',
+  backdrop: 'rgba(0, 0, 0, 0.6)',
+  shell: 'var(--bg-surface)',
+  card: 'var(--bg-surface-elevated)',
+  input: 'var(--bg-card)',
+  border: 'var(--border-subtle)',
+  text: 'var(--text-main)',
+  muted: 'var(--text-muted)',
+  accent: 'var(--accent-primary)',
+  accentHover: 'var(--accent-primary)',
+  success: 'var(--success)',
+  danger: 'var(--danger)',
   amber: '#f59e0b'
 };
 
@@ -585,84 +585,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
           </button>
         </div>
 
-        {/* PIN / Password Gate */}
-        {!isUnlocked ? (
-          <form onSubmit={handleUnlockSubmit} className="flex flex-col gap-3 pt-1">
-            <div
-              className="p-5 rounded-2xl border flex flex-col items-center text-center gap-2"
-              style={{
-                backgroundColor: DARK.card,
-                borderColor: DARK.border
-              }}
-            >
-              <div
-                className="w-12 h-12 rounded-2xl flex items-center justify-center mb-1 border"
-                style={{
-                  backgroundColor: DARK.input,
-                  borderColor: DARK.border,
-                  color: '#60a5fa'
-                }}
-              >
-                <KeyRound size={22} strokeWidth={2.3} />
-              </div>
-              <div className="font-display font-bold text-base" style={{ color: DARK.text }}>
-                Enter Admin PIN
-              </div>
-              <p className="text-xs font-medium leading-relaxed" style={{ color: DARK.muted }}>
-                Unlock Admin Center to manage QR code, UPI ID, upgrade requests, and global Unity Ads analytics.
-              </p>
-            </div>
-
-            <div className="relative">
-              <input
-                type={showPin ? 'text' : 'password'}
-                value={pinInput}
-                onChange={(e) => {
-                  setPinInput(e.target.value);
-                  setPinError('');
-                }}
-                placeholder="Enter PIN or Password"
-                autoComplete="off"
-                autoFocus
-                required
-                className="w-full h-12 pl-4 pr-11 rounded-2xl border-2 text-sm font-mono font-bold outline-none focus:border-blue-500"
-                style={{
-                  backgroundColor: DARK.input,
-                  borderColor: pinError ? DARK.danger : DARK.border,
-                  color: DARK.text
-                }}
-              />
-              <button
-                type="button"
-                onClick={() => setShowPin((prev) => !prev)}
-                aria-label={showPin ? 'Hide PIN' : 'Show PIN'}
-                className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer"
-                style={{ color: DARK.muted }}
-              >
-                {showPin ? <EyeOff size={18} /> : <Eye size={18} />}
-              </button>
-            </div>
-
-            {pinError && (
-              <div className="text-xs font-bold text-center" style={{ color: '#f87171' }}>
-                {pinError}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={isVerifyingPin}
-              className="w-full h-12 rounded-2xl text-white font-display font-bold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-              style={{
-                background: 'linear-gradient(135deg, #2563eb, #0284c7)',
-                borderBottom: '4px solid #1e3a8a'
-              }}
-            >
-              <Lock size={16} strokeWidth={2.5} />
-              <span>{isVerifyingPin ? 'Verifying...' : 'Unlock Admin Panel'}</span>
-            </button>
-          </form>
-        ) : (
           <>
             {/* Connection Banner */}
             {!needsAdminSignIn ? (
@@ -1391,7 +1313,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               </button>
             </div>
           </>
-        )}
       </div>
 
       {/* Screenshot Zoom Preview */}
