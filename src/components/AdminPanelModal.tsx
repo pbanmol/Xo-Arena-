@@ -232,12 +232,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       setPreviewImg(null);
       return;
     }
-    setIsUnlocked(Boolean(initialUnlocked));
+    setIsUnlocked(Boolean(initialUnlocked || isFirebaseAdmin));
     setSection('overview');
-  }, [isOpen, initialUnlocked]);
+  }, [isOpen, initialUnlocked, isFirebaseAdmin]);
 
   useEffect(() => {
-    if (!isOpen || !isUnlocked) return;
+    if (!isOpen || (!isUnlocked && !isFirebaseAdmin)) return;
 
     const sessionId = `adm_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     let active = true;
@@ -532,15 +532,17 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
-      style={{ backgroundColor: DARK.backdrop }}
+      className="fixed inset-0 z-[99999] w-screen h-screen m-0 p-0 rounded-none overflow-y-auto"
+      style={{
+        backgroundColor: DARK.shell,
+        color: DARK.text
+      }}
     >
       <div
-        className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] p-5 flex flex-col gap-3.5 border-2"
+        className="w-full min-h-screen max-w-md mx-auto flex flex-col gap-3.5 px-5"
         style={{
-          backgroundColor: DARK.shell,
-          borderColor: DARK.border,
-          color: DARK.text
+          paddingTop: 'max(1.25rem, env(safe-area-inset-top))',
+          paddingBottom: 'max(2rem, env(safe-area-inset-bottom))'
         }}
       >
         {/* Header */}
@@ -560,9 +562,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 Admin Center
               </h3>
               <p className="text-[11px] font-medium truncate" style={{ color: DARK.muted }}>
-                {isUnlocked
-                  ? `Live Control · ${currentUser?.email || 'Local Session'}`
-                  : 'PIN / Password Login'}
+                {`Live Control · ${currentUser?.email || 'Authorized Admin'}`}
               </p>
             </div>
           </div>
@@ -1318,7 +1318,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       {/* Screenshot Zoom Preview */}
       {previewImg && (
         <div
-          className="fixed inset-0 z-[60] flex items-center justify-center p-4"
+          className="fixed inset-0 z-[100000] flex items-center justify-center p-4"
           style={{ backgroundColor: 'rgba(0, 0, 0, 0.85)' }}
           onClick={() => setPreviewImg(null)}
         >

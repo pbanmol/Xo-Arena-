@@ -15,7 +15,7 @@ interface ToastProps {
 export const ToastContainer: React.FC<ToastProps> = ({ toasts, onDismiss }) => {
   return (
     <div
-      className="fixed left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 w-11/12 max-w-sm pointer-events-none"
+      className="fixed left-1/2 -translate-x-1/2 z-[100001] flex flex-col gap-2 w-11/12 max-w-sm pointer-events-none"
       style={{ top: 'max(0.9rem, env(safe-area-inset-top))' }}
     >
       {toasts.map((t) => (

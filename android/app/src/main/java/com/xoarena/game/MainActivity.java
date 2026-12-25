@@ -507,6 +507,17 @@ public class MainActivity extends BridgeActivity {
                 return false;
             }
         }
+
+        @JavascriptInterface
+        public void exitApp() {
+            mainHandler.post(() -> {
+                try {
+                    finishAffinity();
+                } catch (Exception e) {
+                    finish();
+                }
+            });
+        }
     }
 
     // =====================================================================

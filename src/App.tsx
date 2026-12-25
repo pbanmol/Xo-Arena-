@@ -325,11 +325,159 @@ export default function App() {
     };
   }, []);
 
-  // Reliable hidden 7-tap trigger (XO ARENA header logo/title or Settings footer) opens Admin PIN Login Modal
-  const handleHiddenAdminTap = useCallback(() => {
-    sound.playClick();
-    setAdminInitialUnlocked(false);
-    setAdminModalOpen(true);
+  // Refs for fresh Android Back Button (popstate) handling without re-attaching listeners
+  const lastBackPressAtRef = useRef<number>(0);
+  const backStateRef = useRef({
+    activeTab: 'home' as TabScreen,
+    adminModalOpen: false,
+    upgradeModalOpen: false,
+    confirmDialogOpen: false,
+    resultModalOpen: false,
+    isOnlineMatch: false,
+    hasCommunityOpp: false
+  });
+  const addToastRef = useRef<(msg: string, type?: 'info' | 'success' | 'error') => void>(() => {});
+  const exitGuardBypassRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    backStateRef.current = {
+      activeTab,
+      adminModalOpen,
+      upgradeModalOpen,
+      confirmDialogOpen: Boolean(confirmDialog),
+      resultModalOpen: Boolean(resultModal.isOpen),
+      isOnlineMatch: activeTab === 'arena' && gameMode === 'online',
+      hasCommunityOpp: Boolean(activeCommunityOpponent)
+    };
+  }, [
+    activeTab,
+    adminModalOpen,
+    upgradeModalOpen,
+    confirmDialog,
+    resultModal.isOpen,
+    gameMode,
+    activeCommunityOpponent
+  ]);
+
+  // Android hardware / gesture Back button handler via History API
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const pushGuardState = () => {
+      try {
+        window.history.pushState({ xoArenaGuard: true }, '', window.location.href);
+      } catch {
+        // Ignore restricted history contexts
+      }
+    };
+
+    if (!window.history.state || !window.history.state.xoArenaGuard) {
+      pushGuardState();
+    }
+
+    const handlePopState = () => {
+      if (exitGuardBypassRef.current) return;
+
+      const s = backStateRef.current;
+
+      // 1) Close open confirmation dialog first
+      if (s.confirmDialogOpen) {
+        setConfirmDialog(null);
+        pushGuardState();
+        return;
+      }
+
+      // 2) Close Admin Center or Upgrade modal first
+      if (s.adminModalOpen) {
+        setAdminModalOpen(false);
+        pushGuardState();
+        return;
+      }
+      if (s.upgradeModalOpen) {
+        setUpgradeModalOpen(false);
+        pushGuardState();
+        return;
+      }
+      if (s.resultModalOpen) {
+        setResultModal((prev) => ({ ...prev, isOpen: false }));
+        pushGuardState();
+        return;
+      }
+
+      // 3) If on any tab other than Play ('home'), navigate back to Play
+      if (s.activeTab !== 'home') {
+        lastBackPressAtRef.current = 0;
+        if (s.isOnlineMatch) {
+          setConfirmDialog({
+            title: 'Leave Online Match?',
+            message: 'Leaving now will end this live match for both players.',
+            confirmLabel: 'Leave Match',
+            onConfirm: () => {
+              setConfirmDialog(null);
+              handleExitOnlineRef.current(true);
+              setActiveTab('home');
+            }
+          });
+        } else {
+          if (s.activeTab === 'arena' && s.hasCommunityOpp) {
+            if (aiMoveTimerRef.current) {
+              clearTimeout(aiMoveTimerRef.current);
+              aiMoveTimerRef.current = null;
+            }
+            if (communityChatTimerRef.current) {
+              clearTimeout(communityChatTimerRef.current);
+              communityChatTimerRef.current = null;
+            }
+            if (communityTypingTimerRef.current) {
+              clearTimeout(communityTypingTimerRef.current);
+              communityTypingTimerRef.current = null;
+            }
+            pendingUserMessagesRef.current = [];
+            setOpponentTypingName(null);
+            setActiveCommunityOpponent(null);
+            setChatMessages([]);
+          }
+          setActiveTab('home');
+        }
+        pushGuardState();
+        return;
+      }
+
+      // 4) On Play ('home') tab: require double press within 2 seconds to show exit confirmation
+      const now = Date.now();
+      if (lastBackPressAtRef.current > 0 && now - lastBackPressAtRef.current <= 2000) {
+        lastBackPressAtRef.current = 0;
+        setConfirmDialog({
+          title: 'Exit App',
+          message: 'Do you want to leave the app?',
+          confirmLabel: 'OK',
+          onConfirm: () => {
+            setConfirmDialog(null);
+            exitGuardBypassRef.current = true;
+            const bridge = (window as unknown as { AndroidSecurity?: { exitApp?: () => void } }).AndroidSecurity;
+            if (bridge && typeof bridge.exitApp === 'function') {
+              bridge.exitApp();
+            } else {
+              try {
+                window.history.go(-2);
+              } catch {
+                // ignore
+              }
+            }
+          }
+        });
+      } else {
+        lastBackPressAtRef.current = now;
+        addToastRef.current('Press back again to exit', 'info');
+      }
+
+      pushGuardState();
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+    };
   }, []);
 
   const handleCloseResultModal = useCallback(() => {
@@ -441,6 +589,7 @@ export default function App() {
     }, 3200);
     toastTimersRef.current.add(timerId);
   };
+  addToastRef.current = addToast;
 
   const removeToast = (id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -2201,6 +2350,7 @@ export default function App() {
             onOpenUpgrade={() => setUpgradeModalOpen(true)}
             isAdmin={isAuthorizedAdminUser(currentUser)}
             onOpenAdmin={() => {
+              setAdminInitialUnlocked(true);
               setAdminModalOpen(true);
             }}
           />
@@ -2219,7 +2369,7 @@ export default function App() {
       {/* In-App Confirmation Dialog */}
       {confirmDialog && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[100000] flex items-center justify-center p-4"
           style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}
         >
           <div className="card-3d w-full max-w-xs p-6 flex flex-col items-center text-center">
@@ -2359,12 +2509,12 @@ export default function App() {
         onToast={addToast}
       />
 
-      {/* Hidden Admin Center (7 taps on XO ARENA title within 4s opens PIN login) */}
+      {/* Full-Screen Admin Center (Authorized Admin Only — Auto-Unlocked) */}
       <AdminPanelModal
         isOpen={adminModalOpen}
         onClose={() => setAdminModalOpen(false)}
         currentUser={currentUser}
-        initialUnlocked={adminInitialUnlocked}
+        initialUnlocked={Boolean(adminInitialUnlocked || isAuthorizedAdminUser(currentUser))}
         premiumPrice={premiumPrice}
         upiId={liveUpiId}
         qrImageUrl={liveQrImageUrl}

@@ -217,27 +217,20 @@ class SoundEngine {
     });
   }
 
-  /** Expressive defeat sting with punchy double-vibration buzz pulses when losing a match */
+  /** Smooth descending arcade tone (triangle wave: 320Hz -> 260Hz -> 190Hz) */
   public playLoss() {
     this.withReadyContext((ctx, out) => {
-      // Double-vibration low tactile buzz pulses (pulse 1 at 0ms, pulse 2 at 220ms)
-      this.scheduleNote(ctx, out, 135, 92, 'sawtooth', 0.13, 0.52, 0);
-      this.scheduleNote(ctx, out, 115, 78, 'triangle', 0.13, 0.65, 0);
-      this.scheduleNote(ctx, out, 125, 72, 'sawtooth', 0.18, 0.56, 0.22);
-      this.scheduleNote(ctx, out, 102, 62, 'triangle', 0.2, 0.7, 0.22);
-
-      // Dramatic descending arcade defeat notes
-      this.scheduleNote(ctx, out, 392, 349.23, 'triangle', 0.16, 0.55, 0.04);
-      this.scheduleNote(ctx, out, 311.13, 246.94, 'triangle', 0.28, 0.52, 0.24);
+      this.scheduleNote(ctx, out, 320, null, 'triangle', 0.16, 0.65, 0);
+      this.scheduleNote(ctx, out, 260, null, 'triangle', 0.16, 0.62, 0.13);
+      this.scheduleNote(ctx, out, 190, 175, 'triangle', 0.3, 0.65, 0.26);
     });
   }
 
-  /** Crisp neutral draw chime */
+  /** Clean, pleasant neutral double-chime (sine wave: 440Hz) */
   public playDraw() {
     this.withReadyContext((ctx, out) => {
-      this.scheduleNote(ctx, out, 440, null, 'triangle', 0.14, 0.6, 0);
-      this.scheduleNote(ctx, out, 392, null, 'triangle', 0.14, 0.6, 0.12);
-      this.scheduleNote(ctx, out, 392, 349.23, 'sine', 0.24, 0.55, 0.24);
+      this.scheduleNote(ctx, out, 440, null, 'sine', 0.16, 0.6, 0);
+      this.scheduleNote(ctx, out, 440, null, 'sine', 0.22, 0.56, 0.17);
     });
   }
 
