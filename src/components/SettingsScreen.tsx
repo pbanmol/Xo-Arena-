@@ -2,7 +2,7 @@ import React from 'react';
 import { AppTheme } from '../types/game';
 import { getPremiumRemainingDays } from '../services/firebase';
 import { sound } from '../services/sound';
-import { Check, CheckCircle2, Crown, LogOut, Mail, Moon, Music, Palette, RotateCcw, ShieldCheck, Smartphone, Sun, Volume2 } from 'lucide-react';
+import { Check, CheckCircle2, Crown, LogOut, Mail, Moon, Palette, RotateCcw, ShieldCheck, Smartphone, Sun, Volume2 } from 'lucide-react';
 
 interface SettingsScreenProps {
   currentTheme: AppTheme;
@@ -11,10 +11,6 @@ interface SettingsScreenProps {
   onToggleDark: (dark: boolean) => void;
   soundEnabled: boolean;
   onToggleSound: (enabled: boolean) => void;
-  musicEnabled: boolean;
-  onToggleMusic: (enabled: boolean) => void;
-  musicVolume: number;
-  onMusicVolumeChange: (volume: number) => void;
   hapticsEnabled: boolean;
   onToggleHaptics: (enabled: boolean) => void;
   onResetData: () => void;
@@ -53,10 +49,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onToggleDark,
   soundEnabled,
   onToggleSound,
-  musicEnabled,
-  onToggleMusic,
-  musicVolume,
-  onMusicVolumeChange,
   hapticsEnabled,
   onToggleHaptics,
   onResetData,
@@ -171,7 +163,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             </h3>
           </div>
 
-          {/* Crisp Light / Dark Segmented Toggle (Works on ALL 6 Themes!) */}
+          {/* Crisp Light / Dark Segmented Toggle */}
           <div
             className="flex items-center p-1 rounded-xl border-2 gap-1"
             style={{
@@ -298,64 +290,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
         <div className="h-px" style={{ backgroundColor: 'var(--border-subtle)' }} />
 
-        {/* Background Theme Music */}
-        <div className="flex flex-col gap-2.5 py-1">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div
-                className="w-10 h-10 rounded-xl flex items-center justify-center"
-                style={{
-                  backgroundColor: 'var(--bg-surface-elevated)',
-                  color: musicEnabled ? 'var(--accent-primary)' : 'var(--text-muted)'
-                }}
-              >
-                <Music size={19} strokeWidth={2.5} />
-              </div>
-              <div>
-                <div className="font-display font-bold text-sm" style={{ color: 'var(--text-main)' }}>
-                  Background Music
-                </div>
-                <div className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                  {musicEnabled ? `Theme song · ${Math.round(musicVolume * 100)}% volume` : 'Music turned off'}
-                </div>
-              </div>
-            </div>
-            <label className="relative inline-flex items-center cursor-pointer">
-              <input
-                type="checkbox"
-                checked={musicEnabled}
-                onChange={(e) => {
-                  sound.playClick();
-                  onToggleMusic(e.target.checked);
-                }}
-                className="sr-only peer"
-              />
-              <div className="w-12 h-7 bg-slate-300 dark:bg-slate-700 rounded-full peer peer-checked:after:translate-x-5 after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-white after:rounded-full after:h-[22px] after:w-[22px] after:transition-all peer-checked:bg-[var(--accent-primary)]" />
-            </label>
-          </div>
-
-          <div className="flex items-center gap-3 pl-[52px]">
-            <input
-              type="range"
-              min={0}
-              max={100}
-              step={1}
-              value={Math.round(musicVolume * 100)}
-              onChange={(e) => onMusicVolumeChange(Number(e.target.value) / 100)}
-              aria-label="Background music volume"
-              className="flex-1 h-2 rounded-full cursor-pointer accent-[var(--accent-primary)]"
-            />
-            <span
-              className="w-9 text-right text-[11px] font-mono font-bold tabular-nums"
-              style={{ color: musicEnabled ? 'var(--text-main)' : 'var(--text-muted)' }}
-            >
-              {Math.round(musicVolume * 100)}%
-            </span>
-          </div>
-        </div>
-
-        <div className="h-px" style={{ backgroundColor: 'var(--border-subtle)' }} />
-
         {/* Haptics */}
         <div className="flex items-center justify-between py-1">
           <div className="flex items-center gap-3">
@@ -391,7 +325,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
       {/* Support & Account */}
       <div className="card-3d rounded-[26px] p-4.5 flex flex-col gap-2.5">
-
         <a
           href="mailto:anmolpreetsingh47902@gmail.com?subject=XO%20Arena%20Support%20%2F%20Feedback&body=Hi%20PBX,%0A%0AI%20am%20reaching%20out%20regarding%20XO%20Arena..."
           onClick={() => sound.playClick()}

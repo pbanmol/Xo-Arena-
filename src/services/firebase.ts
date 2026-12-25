@@ -2492,6 +2492,95 @@ export async function updateLiveQrImage(
   return cleanQr;
 }
 
+export interface PremiumPlan {
+  id: string;
+  name: string;
+  days: number;
+  price: number;
+}
+
+export const DEFAULT_PREMIUM_PLANS: PremiumPlan[] = [
+  { id: 'plan_7', name: '7-Day Starter Pass', days: 7, price: 19 },
+  { id: 'plan_30', name: '30-Day Pro Pass', days: 30, price: 49 },
+  { id: 'plan_90', name: '90-Day VIP Pass', days: 90, price: 129 }
+];
+
+export function listenToPremiumPlans(onPlansChange: (plans: PremiumPlan[]) => void): Unsubscribe {
+  const cached = storage.get<PremiumPlan[]>('xo_premium_plans', DEFAULT_PREMIUM_PLANS);
+  onPlansChange(Array.isArray(cached) && cached.length > 0 ? cached : DEFAULT_PREMIUM_PLANS);
+
+  let unsubFs = () => {};
+  let unsubRtdb = () => {};
+
+  const applyPlans = (rawPlans: any) => {
+    if (Array.isArray(rawPlans) && rawPlans.length > 0) {
+      const parsed: PremiumPlan[] = rawPlans.map((p, idx) => ({
+        id: String(p.id || `plan_${idx}_${Date.now()}`),
+        name: String(p.name || `Plan ${idx + 1}`),
+        days: Math.max(1, Number(p.days || 30)),
+        price: Math.max(1, Number(p.price || 49))
+      }));
+      storage.set('xo_premium_plans', parsed);
+      onPlansChange(parsed);
+    }
+  };
+
+  try {
+    unsubFs = onSnapshot(doc(db, 'app_config', 'premium_plans'), (snap) => {
+      if (snap.exists() && snap.data()?.plans) {
+        applyPlans(snap.data().plans);
+      }
+    }, () => {});
+  } catch {
+    // ignore
+  }
+
+  try {
+    unsubRtdb = onValue(ref(rtdb, '/app_config/premium_plans'), (snap) => {
+      if (snap.exists() && snap.val()) {
+        const val = snap.val();
+        const list = Array.isArray(val) ? val : Object.values(val);
+        applyPlans(list);
+      }
+    }, () => {});
+  } catch {
+    // ignore
+  }
+
+  return () => {
+    unsubFs();
+    unsubRtdb();
+  };
+}
+
+export async function savePremiumPlans(plans: PremiumPlan[]): Promise<void> {
+  storage.set('xo_premium_plans', plans);
+  let saved = false;
+  const errors: string[] = [];
+
+  try {
+    await setDoc(doc(db, 'app_config', 'premium_plans'), {
+      plans,
+      updatedBy: auth.currentUser?.email || ADMIN_EMAIL,
+      updatedAt: serverTimestamp()
+    }, { merge: true });
+    saved = true;
+  } catch (e: any) {
+    errors.push(e?.message || 'Firestore blocked');
+  }
+
+  try {
+    await set(ref(rtdb, '/app_config/premium_plans'), plans);
+    saved = true;
+  } catch (e: any) {
+    errors.push(e?.message || 'RTDB blocked');
+  }
+
+  if (!saved && errors.length > 0) {
+    throw new Error(`Sign in with ${ADMIN_EMAIL} to sync premium plans globally.`);
+  }
+}
+
 export async function incrementUnityAdAnalytics(type: 'shown' | 'completed'): Promise<void> {
   try {
     const field = type === 'completed' ? 'totalCompleted' : 'totalShown';

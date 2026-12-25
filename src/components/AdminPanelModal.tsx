@@ -24,7 +24,11 @@ import {
   updateLiveUpiId,
   updatePremiumPriceINR,
   UPGRADE_UPI_ID,
-  verifyAdminPassword
+  verifyAdminPassword,
+  listenToPremiumPlans,
+  savePremiumPlans,
+  PremiumPlan,
+  DEFAULT_PREMIUM_PLANS
 } from '../services/firebase';
 import { sound } from '../services/sound';
 import {
@@ -163,7 +167,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [pinError, setPinError] = useState('');
   const [isVerifyingPin, setIsVerifyingPin] = useState(false);
 
-  const [section, setSection] = useState<'overview' | 'requests' | 'users'>('overview');
+  const [section, setSection] = useState<'overview' | 'requests' | 'users' | 'plans'>('overview');
+  const [plans, setPlans] = useState<PremiumPlan[]>(DEFAULT_PREMIUM_PLANS);
+  const [newPlanName, setNewPlanName] = useState('');
+  const [newPlanDays, setNewPlanDays] = useState('30');
+  const [newPlanPrice, setNewPlanPrice] = useState('49');
+  const [isSavingPlans, setIsSavingPlans] = useState(false);
   const [requests, setRequests] = useState<UpgradeRequest[]>([]);
   const [reqFilter, setReqFilter] = useState<'pending' | 'approved' | 'rejected' | 'all'>('pending');
   const [users, setUsers] = useState<UserProfile[]>([]);
@@ -281,6 +290,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       );
     };
 
+    const unsubPlans = listenToPremiumPlans((list) => {
+      if (active && Array.isArray(list) && list.length > 0) {
+        setPlans(list);
+      }
+    });
+
     if (isFirebaseAdmin) {
       acquireAdminSessionLock(sessionId).then((res) => {
         if (!active) return;
@@ -303,6 +318,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       if (unsubRequests) unsubRequests();
       if (unsubUsers) unsubUsers();
       if (unsubAnalytics) unsubAnalytics();
+      unsubPlans();
       if (isFirebaseAdmin) {
         releaseAdminSessionLock(sessionId);
       }
@@ -352,6 +368,64 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       onToast(err?.message || 'Could not update PIN.', 'error');
     } finally {
       setIsSavingPin(false);
+    }
+  };
+
+  const handleCreatePlan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    sound.playClick();
+    const name = newPlanName.trim() || `${newPlanDays}-Day Pass`;
+    const days = parseInt(newPlanDays, 10);
+    const price = parseInt(newPlanPrice, 10);
+
+    if (isNaN(days) || days < 1 || days > 3650) {
+      onToast('Enter valid days (1 - 3650).', 'error');
+      return;
+    }
+    if (isNaN(price) || price < 1 || price > 99999) {
+      onToast('Enter valid price (₹1 - ₹99999).', 'error');
+      return;
+    }
+
+    const newPlan: PremiumPlan = {
+      id: `plan_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name,
+      days,
+      price
+    };
+
+    const updated = [...plans, newPlan];
+    setIsSavingPlans(true);
+    try {
+      await savePremiumPlans(updated);
+      setPlans(updated);
+      setNewPlanName('');
+      setNewPlanDays('30');
+      setNewPlanPrice('49');
+      onToast('Premium plan created & published!', 'success');
+    } catch (err: any) {
+      onToast(err?.message || 'Could not save plans.', 'error');
+    } finally {
+      setIsSavingPlans(false);
+    }
+  };
+
+  const handleDeletePlan = async (planId: string) => {
+    sound.playClick();
+    if (plans.length <= 1) {
+      onToast('You must keep at least one active premium plan.', 'error');
+      return;
+    }
+    const updated = plans.filter((p) => p.id !== planId);
+    setIsSavingPlans(true);
+    try {
+      await savePremiumPlans(updated);
+      setPlans(updated);
+      onToast('Plan deleted successfully.', 'info');
+    } catch (err: any) {
+      onToast(err?.message || 'Could not delete plan.', 'error');
+    } finally {
+      setIsSavingPlans(false);
     }
   };
 
@@ -699,7 +773,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
             {/* Segmented Tab Bar */}
             <div
-              className="grid grid-cols-3 gap-1 p-1 rounded-2xl border"
+              className="grid grid-cols-4 gap-1 p-1 rounded-2xl border"
               style={{
                 backgroundColor: DARK.card,
                 borderColor: DARK.border
@@ -711,14 +785,14 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   sound.playClick();
                   setSection('overview');
                 }}
-                className="h-9 px-2 rounded-xl font-display font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                className="h-9 px-1 rounded-xl font-display font-bold text-xs flex items-center justify-center gap-1 cursor-pointer"
                 style={{
                   backgroundColor: section === 'overview' ? DARK.accent : 'transparent',
                   color: section === 'overview' ? '#ffffff' : DARK.muted
                 }}
               >
                 <IndianRupee size={13} strokeWidth={2.5} />
-                <span className="truncate">Pay & QR</span>
+                <span className="truncate">Pay</span>
               </button>
 
               <button
@@ -727,17 +801,17 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   sound.playClick();
                   setSection('requests');
                 }}
-                className="h-9 px-2 rounded-xl font-display font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                className="h-9 px-1 rounded-xl font-display font-bold text-xs flex items-center justify-center gap-1 cursor-pointer relative"
                 style={{
                   backgroundColor: section === 'requests' ? DARK.accent : 'transparent',
                   color: section === 'requests' ? '#ffffff' : DARK.muted
                 }}
               >
-                <ShieldCheck size={14} strokeWidth={2.3} />
-                <span className="truncate">Requests</span>
+                <ShieldCheck size={13} strokeWidth={2.3} />
+                <span className="truncate">Reqs</span>
                 {pendingCount > 0 && (
                   <span
-                    className="min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold flex items-center justify-center"
+                    className="min-w-[16px] h-[16px] px-0.5 rounded-full text-[9px] font-bold flex items-center justify-center absolute -top-1 -right-1"
                     style={{
                       backgroundColor: section === 'requests' ? '#ffffff' : DARK.danger,
                       color: section === 'requests' ? DARK.danger : '#ffffff'
@@ -754,16 +828,138 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   sound.playClick();
                   setSection('users');
                 }}
-                className="h-9 px-2 rounded-xl font-display font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                className="h-9 px-1 rounded-xl font-display font-bold text-xs flex items-center justify-center gap-1 cursor-pointer"
                 style={{
                   backgroundColor: section === 'users' ? DARK.accent : 'transparent',
                   color: section === 'users' ? '#ffffff' : DARK.muted
                 }}
               >
-                <Users size={14} strokeWidth={2.3} />
+                <Users size={13} strokeWidth={2.3} />
                 <span className="truncate">Users</span>
               </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  sound.playClick();
+                  setSection('plans');
+                }}
+                className="h-9 px-1 rounded-xl font-display font-bold text-xs flex items-center justify-center gap-1 cursor-pointer"
+                style={{
+                  backgroundColor: section === 'plans' ? DARK.accent : 'transparent',
+                  color: section === 'plans' ? '#ffffff' : DARK.muted
+                }}
+              >
+                <Crown size={13} strokeWidth={2.3} />
+                <span className="truncate">Plans</span>
+              </button>
             </div>
+
+            {/* TAB: MANAGE PREMIUM PLANS */}
+            {section === 'plans' && (
+              <div className="flex flex-col gap-3">
+                <form
+                  onSubmit={handleCreatePlan}
+                  className="p-4 rounded-2xl border flex flex-col gap-3"
+                  style={{ backgroundColor: DARK.card, borderColor: DARK.border }}
+                >
+                  <div className="flex items-center gap-2">
+                    <Crown size={17} strokeWidth={2.3} style={{ color: '#fbbf24' }} />
+                    <span className="font-display font-bold text-sm" style={{ color: DARK.text }}>
+                      Create New Premium Plan
+                    </span>
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    <input
+                      type="text"
+                      value={newPlanName}
+                      onChange={(e) => setNewPlanName(e.target.value)}
+                      placeholder="Plan Name (e.g. 30-Day Pro Pass)"
+                      className="w-full h-10 px-3 rounded-xl border text-xs outline-none focus:border-blue-500"
+                      style={{ backgroundColor: DARK.input, borderColor: DARK.border, color: DARK.text }}
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="text-[10px] font-bold uppercase tracking-wide block mb-1" style={{ color: DARK.muted }}>
+                          Duration (Days)
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={3650}
+                          value={newPlanDays}
+                          onChange={(e) => setNewPlanDays(e.target.value)}
+                          placeholder="30"
+                          required
+                          className="w-full h-10 px-3 rounded-xl border text-xs font-mono font-bold outline-none focus:border-blue-500"
+                          style={{ backgroundColor: DARK.input, borderColor: DARK.border, color: DARK.text }}
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold uppercase tracking-wide block mb-1" style={{ color: DARK.muted }}>
+                          Price (₹)
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={99999}
+                          value={newPlanPrice}
+                          onChange={(e) => setNewPlanPrice(e.target.value)}
+                          placeholder="49"
+                          required
+                          className="w-full h-10 px-3 rounded-xl border text-xs font-mono font-bold outline-none focus:border-blue-500"
+                          style={{ backgroundColor: DARK.input, borderColor: DARK.border, color: DARK.text }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isSavingPlans}
+                    className="w-full h-10 rounded-xl text-white font-display font-bold text-xs cursor-pointer disabled:opacity-50"
+                    style={{ backgroundColor: '#2563eb' }}
+                  >
+                    {isSavingPlans ? 'Publishing...' : 'Create / Publish Plan'}
+                  </button>
+                </form>
+
+                {/* Existing Plans List */}
+                <div className="flex flex-col gap-2.5">
+                  <div className="font-display font-bold text-xs uppercase tracking-wider px-1" style={{ color: DARK.muted }}>
+                    Active Plans ({plans.length})
+                  </div>
+                  {plans.map((p) => (
+                    <div
+                      key={p.id}
+                      className="p-3.5 rounded-2xl border flex items-center justify-between gap-3"
+                      style={{ backgroundColor: DARK.card, borderColor: DARK.border }}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-display font-bold text-sm truncate" style={{ color: DARK.text }}>
+                          {p.name}
+                        </div>
+                        <div className="text-xs font-medium mt-0.5" style={{ color: DARK.muted }}>
+                          <span className="font-mono font-bold" style={{ color: '#60a5fa' }}>₹{p.price}</span>
+                          {' · '}
+                          <span className="font-bold">{p.days} Days</span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isSavingPlans || plans.length <= 1}
+                        onClick={() => handleDeletePlan(p.id)}
+                        className="h-8 px-3 rounded-xl text-white font-display font-bold text-xs cursor-pointer disabled:opacity-40 flex-shrink-0"
+                        style={{ backgroundColor: DARK.danger }}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* TAB: PAY, UPI, QR UPLOAD & SECURITY */}
             {section === 'overview' && (
