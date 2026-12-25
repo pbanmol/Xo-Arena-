@@ -9,7 +9,15 @@ function stripChatScreenshotsFromBuild() {
     name: 'strip-chat-screenshots',
     closeBundle() {
       const target = path.resolve(import.meta.dirname, 'dist/assets/aistudio');
-      if (fs.existsSync(target)) {
+      if (!fs.existsSync(target)) return;
+      const imageExts = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
+      for (const entry of fs.readdirSync(target)) {
+        const fullPath = path.join(target, entry);
+        if (fs.statSync(fullPath).isFile() && imageExts.has(path.extname(entry).toLowerCase())) {
+          fs.rmSync(fullPath, { force: true });
+        }
+      }
+      if (fs.readdirSync(target).length === 0) {
         fs.rmSync(target, { recursive: true, force: true });
       }
     },

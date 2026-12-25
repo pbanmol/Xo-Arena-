@@ -15,6 +15,7 @@ import {
 } from './types/game';
 import { storage, calculateLevelInfo } from './services/storage';
 import { sound } from './services/sound';
+import { bgm } from './services/bgm';
 import { haptics } from './services/haptics';
 import { applySystemBarsTheme } from './services/systemBars';
 import { SecurityBlockReason, unityAdsService } from './services/unityAds';
@@ -81,8 +82,10 @@ import { AuthModal } from './components/AuthModal';
 import { VpnDnsBlockerModal } from './components/VpnDnsBlockerModal';
 import { UpgradeModal } from './components/UpgradeModal';
 import { AdminPanelModal } from './components/AdminPanelModal';
+import { OnboardingModal } from './components/OnboardingModal';
 import { ToastContainer, ToastItem } from './components/Toast';
 import { SplashScreen } from './components/SplashScreen';
+import { localNotificationsService } from './services/localNotifications';
 
 export default function App() {
   // Initial App Startup Splash & Entry Gate (Synchronously detect returning signed-in user to guarantee ZERO login flash)
@@ -105,6 +108,8 @@ export default function App() {
   const [theme, setTheme] = useState<AppTheme>(() => storage.get('theme', 'crimson'));
   const [isDark, setIsDark] = useState<boolean>(() => storage.get('dark_mode', false));
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => storage.get('sound', true));
+  const [musicEnabled, setMusicEnabled] = useState<boolean>(() => bgm.getEnabled());
+  const [musicVolume, setMusicVolume] = useState<number>(() => bgm.getVolume());
   const [hapticsEnabled, setHapticsEnabled] = useState<boolean>(() => storage.get('haptics', true));
 
   // User Profile & Auth (Load cached signed-in profile immediately on reopen)
@@ -269,8 +274,20 @@ export default function App() {
     isOpen: false,
     reason: ''
   });
+  const [onboardingOpen, setOnboardingOpen] = useState<boolean>(() => {
+    const seen = storage.get<boolean>('xo_seen_onboarding', false);
+    return !seen;
+  });
   const pendingBlockedActionRef = useRef<(() => void) | null>(null);
   const adInFlightRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    try {
+      localNotificationsService.initAndSchedule().catch(() => {});
+    } catch {
+      // ignore
+    }
+  }, []);
 
   // Subscribe to live Admin-configured Payment Settings (Price + UPI ID + QR) & Analytics callbacks
   useEffect(() => {
@@ -732,6 +749,18 @@ export default function App() {
     sound.enabled = soundEnabled;
     storage.set('sound', soundEnabled);
   }, [soundEnabled]);
+
+  useEffect(() => {
+    bgm.init();
+  }, []);
+
+  useEffect(() => {
+    bgm.setEnabled(musicEnabled);
+  }, [musicEnabled]);
+
+  useEffect(() => {
+    bgm.setVolume(musicVolume);
+  }, [musicVolume]);
 
   useEffect(() => {
     haptics.enabled = hapticsEnabled;
@@ -1584,13 +1613,13 @@ export default function App() {
 
     // Sound & Haptic
     if (result === 'win') {
-      sound.playWin();
+      sound.playWinSound();
       haptics.trigger([50, 50, 100]);
     } else if (result === 'loss') {
-      sound.playLoss();
-      haptics.trigger([80, 50, 80]);
+      sound.playLoseSound();
+      haptics.trigger([120, 80, 180]);
     } else if (result === 'draw') {
-      sound.playDraw();
+      sound.playDrawSound();
       haptics.trigger(60);
     }
 
@@ -2292,9 +2321,12 @@ export default function App() {
         onThemeCycle={handleThemeCycle}
         soundEnabled={soundEnabled}
         onToggleSound={() => setSoundEnabled((prev) => !prev)}
+        musicEnabled={musicEnabled}
+        onToggleMusic={() => setMusicEnabled((prev) => !prev)}
         onOpenAuth={() => setAuthModalOpen(true)}
         onGoHome={() => navigateToTab('home')}
         onOpenSettings={() => navigateToTab(activeTab === 'settings' ? 'home' : 'settings')}
+        onOpenTutorial={() => setOnboardingOpen(true)}
         activeTab={activeTab}
         isLoggedIn={isSignedInAccount}
         userDisplayName={profile.displayName}
@@ -2467,6 +2499,10 @@ export default function App() {
             onToggleDark={setIsDark}
             soundEnabled={soundEnabled}
             onToggleSound={setSoundEnabled}
+            musicEnabled={musicEnabled}
+            onToggleMusic={setMusicEnabled}
+            musicVolume={musicVolume}
+            onMusicVolumeChange={setMusicVolume}
             hapticsEnabled={hapticsEnabled}
             onToggleHaptics={setHapticsEnabled}
             onResetData={() => {
@@ -2678,6 +2714,15 @@ export default function App() {
         onQrUpdated={(newQr) => setLiveQrImageUrl(newQr)}
         onOpenAuth={() => setAuthModalOpen(true)}
         onToast={addToast}
+      />
+
+      {/* Interactive First-Time Onboarding Tutorial */}
+      <OnboardingModal
+        isOpen={onboardingOpen}
+        onClose={() => {
+          storage.set('xo_seen_onboarding', true);
+          setOnboardingOpen(false);
+        }}
       />
     </div>
   );

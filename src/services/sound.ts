@@ -203,35 +203,191 @@ class SoundEngine {
     });
   }
 
-  /** Celebratory arcade victory fanfare */
+  /** Celebratory uplifting rising chord/chime (~1.5s, 100% offline Web Audio API) */
   public playWin() {
     this.withReadyContext((ctx, out) => {
-      const notes = [523.25, 659.25, 783.99, 1046.5];
-      notes.forEach((freq, idx) => {
-        this.scheduleNote(ctx, out, freq, null, 'triangle', 0.22, 0.7, idx * 0.085);
+      const now = ctx.currentTime;
+
+      const scheduleFilteredTone = (
+        freq: number,
+        type: OscillatorType,
+        startOffset: number,
+        duration: number,
+        peakGain: number,
+        filterCutoff: number
+      ) => {
+        try {
+          const t0 = now + startOffset;
+          const osc = ctx.createOscillator();
+          const filter = ctx.createBiquadFilter();
+          const gain = ctx.createGain();
+
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, t0);
+
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(filterCutoff, t0);
+          filter.frequency.exponentialRampToValueAtTime(Math.max(400, filterCutoff * 0.45), t0 + duration);
+
+          gain.gain.setValueAtTime(0.0001, t0);
+          gain.gain.linearRampToValueAtTime(peakGain, t0 + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.0008, t0 + duration);
+
+          osc.connect(filter);
+          filter.connect(gain);
+          gain.connect(out);
+          osc.start(t0);
+          osc.stop(t0 + duration + 0.03);
+        } catch {
+          // ignore
+        }
+      };
+
+      // Rising celebratory arpeggio
+      const arpeggio = [
+        { freq: 523.25, delay: 0.0, dur: 0.28, gain: 0.45 },   // C5
+        { freq: 659.25, delay: 0.09, dur: 0.30, gain: 0.48 },  // E5
+        { freq: 783.99, delay: 0.18, dur: 0.34, gain: 0.50 },  // G5
+        { freq: 987.77, delay: 0.27, dur: 0.38, gain: 0.42 },  // B5
+        { freq: 1046.5, delay: 0.36, dur: 1.15, gain: 0.54 }   // C6 peak
+      ];
+      arpeggio.forEach((n) => {
+        scheduleFilteredTone(n.freq, 'triangle', n.delay, n.dur, n.gain, 3600);
+        scheduleFilteredTone(n.freq * 2, 'sine', n.delay + 0.01, n.dur * 0.8, n.gain * 0.18, 4800);
       });
-      // Final victory chord shimmer
-      this.scheduleNote(ctx, out, 1046.5, null, 'sine', 0.42, 0.62, 0.34);
-      this.scheduleNote(ctx, out, 1318.5, null, 'sine', 0.42, 0.52, 0.34);
-      this.scheduleNote(ctx, out, 1567.98, null, 'sine', 0.44, 0.42, 0.36);
+
+      // Warm sustained victory major chord shimmer out to ~1.52s
+      const chord = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+      chord.forEach((freq, i) => {
+        scheduleFilteredTone(freq, 'sine', 0.38 + i * 0.02, 1.12, 0.28 - i * 0.025, 3400);
+      });
     });
   }
 
-  /** Smooth descending arcade tone (triangle wave: 320Hz -> 260Hz -> 190Hz) */
+  public playWinSound() {
+    this.playWin();
+  }
+
+  /** Smooth low double-tone descending "dun-dun" game-over sound (~1.2s, muted synth) */
   public playLoss() {
     this.withReadyContext((ctx, out) => {
-      this.scheduleNote(ctx, out, 320, null, 'triangle', 0.16, 0.65, 0);
-      this.scheduleNote(ctx, out, 260, null, 'triangle', 0.16, 0.62, 0.13);
-      this.scheduleNote(ctx, out, 190, 175, 'triangle', 0.3, 0.65, 0.26);
+      const now = ctx.currentTime;
+
+      const scheduleMutedThud = (
+        freqStart: number,
+        freqEnd: number,
+        startOffset: number,
+        duration: number,
+        peakGain: number,
+        cutoff: number
+      ) => {
+        try {
+          const t0 = now + startOffset;
+          const osc = ctx.createOscillator();
+          const sub = ctx.createOscillator();
+          const filter = ctx.createBiquadFilter();
+          const gain = ctx.createGain();
+
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(freqStart, t0);
+          osc.frequency.exponentialRampToValueAtTime(Math.max(55, freqEnd), t0 + duration * 0.9);
+
+          sub.type = 'triangle';
+          sub.frequency.setValueAtTime(freqStart * 0.5, t0);
+          sub.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd * 0.5), t0 + duration * 0.9);
+
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(cutoff, t0);
+          filter.frequency.exponentialRampToValueAtTime(140, t0 + duration);
+          filter.Q.setValueAtTime(1.2, t0);
+
+          gain.gain.setValueAtTime(0.0001, t0);
+          gain.gain.linearRampToValueAtTime(peakGain, t0 + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0008, t0 + duration);
+
+          osc.connect(filter);
+          sub.connect(filter);
+          filter.connect(gain);
+          gain.connect(out);
+          osc.start(t0);
+          sub.start(t0);
+          osc.stop(t0 + duration + 0.04);
+          sub.stop(t0 + duration + 0.04);
+        } catch {
+          // ignore
+        }
+      };
+
+      // First low muted note ("dun")
+      scheduleMutedThud(196.0, 164.81, 0.0, 0.42, 0.48, 460);
+      // Second deeper descending muted note ("duuun") finishing at ~1.2s
+      scheduleMutedThud(155.56, 110.0, 0.36, 0.84, 0.54, 340);
     });
   }
 
-  /** Clean, pleasant neutral double-chime (sine wave: 440Hz) */
+  public playLoseSound() {
+    this.playLoss();
+  }
+
+  /** Clean, balanced, neutral two-note chime/pluck (~1.2s) */
   public playDraw() {
     this.withReadyContext((ctx, out) => {
-      this.scheduleNote(ctx, out, 440, null, 'sine', 0.16, 0.6, 0);
-      this.scheduleNote(ctx, out, 440, null, 'sine', 0.22, 0.56, 0.17);
+      const now = ctx.currentTime;
+
+      const schedulePluck = (
+        freq: number,
+        startOffset: number,
+        duration: number,
+        peakGain: number
+      ) => {
+        try {
+          const t0 = now + startOffset;
+          const body = ctx.createOscillator();
+          const shimmer = ctx.createOscillator();
+          const gain = ctx.createGain();
+          const filter = ctx.createBiquadFilter();
+
+          body.type = 'sine';
+          body.frequency.setValueAtTime(freq, t0);
+
+          shimmer.type = 'triangle';
+          shimmer.frequency.setValueAtTime(freq * 2, t0);
+
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(2200, t0);
+          filter.frequency.exponentialRampToValueAtTime(600, t0 + duration);
+
+          const shimmerGain = ctx.createGain();
+          shimmerGain.gain.setValueAtTime(0.18, t0);
+          shimmerGain.gain.exponentialRampToValueAtTime(0.001, t0 + duration * 0.45);
+
+          gain.gain.setValueAtTime(0.0001, t0);
+          gain.gain.linearRampToValueAtTime(peakGain, t0 + 0.012);
+          gain.gain.exponentialRampToValueAtTime(0.0008, t0 + duration);
+
+          body.connect(filter);
+          shimmer.connect(shimmerGain);
+          shimmerGain.connect(filter);
+          filter.connect(gain);
+          gain.connect(out);
+
+          body.start(t0);
+          shimmer.start(t0);
+          body.stop(t0 + duration + 0.03);
+          shimmer.stop(t0 + duration + 0.03);
+        } catch {
+          // ignore
+        }
+      };
+
+      // Neutral, balanced two-note chime (A4 -> D5 open neutral interval, resolving smoothly to ~1.2s)
+      schedulePluck(440.0, 0.0, 0.56, 0.50);
+      schedulePluck(587.33, 0.25, 0.95, 0.44);
     });
+  }
+
+  public playDrawSound() {
+    this.playDraw();
   }
 
   /** Clear alert sound when opponent disconnects / goes offline */
