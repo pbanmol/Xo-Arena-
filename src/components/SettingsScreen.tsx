@@ -1,5 +1,6 @@
 import React from 'react';
 import { AppTheme } from '../types/game';
+import { getPremiumRemainingDays } from '../services/firebase';
 import { sound } from '../services/sound';
 import { Check, CheckCircle2, Crown, LogOut, Mail, Moon, Palette, RotateCcw, ShieldCheck, Smartphone, Sun, Volume2 } from 'lucide-react';
 
@@ -17,6 +18,7 @@ interface SettingsScreenProps {
   isLoggedIn: boolean;
   isGuest?: boolean;
   isPremium?: boolean;
+  premiumExpiry?: number | null;
   premiumPrice?: number;
   upgradeStatus?: 'pending' | 'approved' | 'rejected' | null;
   onOpenUpgrade: () => void;
@@ -54,12 +56,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   isLoggedIn,
   isGuest,
   isPremium,
+  premiumExpiry,
   premiumPrice = 49,
   upgradeStatus,
   onOpenUpgrade,
   isAdmin,
   onOpenAdmin
 }) => {
+  const remainingDays = isPremium ? getPremiumRemainingDays(premiumExpiry) : 0;
 
   return (
     <div className="flex flex-col gap-4 animate-in fade-in duration-200">
@@ -83,10 +87,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             </div>
             <div className="text-[11px] font-medium truncate" style={{ color: 'var(--text-muted)' }}>
               {isPremium
-                ? 'Zero ads in all matches'
+                ? `Zero ads · ${remainingDays} day${remainingDays === 1 ? '' : 's'} remaining`
                 : upgradeStatus === 'pending'
                 ? 'Payment verification pending'
-                : `₹${premiumPrice} one-time · Remove all ads`}
+                : `₹${premiumPrice} · 30 days ad-free`}
             </div>
           </div>
         </div>

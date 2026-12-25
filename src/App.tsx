@@ -37,6 +37,7 @@ import {
   fetchOnlinePlayersOnce,
   incrementUnityAdAnalytics,
   initAuthListener,
+  isPremiumActiveNow,
   joinMatchmakingQueue,
   joinPrivateRoom,
   listenToAppPaymentConfig,
@@ -247,6 +248,7 @@ export default function App() {
     title: string;
     message: string;
     confirmLabel: string;
+    cancelLabel?: string;
     onConfirm: () => void;
   } | null>(null);
 
@@ -325,160 +327,283 @@ export default function App() {
     };
   }, []);
 
-  // Refs for fresh Android Back Button (popstate) handling without re-attaching listeners
-  const lastBackPressAtRef = useRef<number>(0);
+  // Refs for fresh Android Back Button (popstate) handling & History API navigation stack
+  const navStackRef = useRef<TabScreen[]>(['home']);
+  const prevTabRef = useRef<TabScreen>('home');
+  const isHandlingPopRef = useRef<boolean>(false);
+  const prevOverlayKeysRef = useRef<string>('');
   const backStateRef = useRef({
     activeTab: 'home' as TabScreen,
     adminModalOpen: false,
     upgradeModalOpen: false,
+    authModalOpen: false,
+    localSetupOpen: false,
+    vpnBlockOpen: false,
     confirmDialogOpen: false,
     resultModalOpen: false,
+    incomingChallenge: null as DirectChallenge | null,
+    outgoingChallengeOpen: false,
+    createdRoomCodeOpen: false,
+    isMatchmaking: false,
     isOnlineMatch: false,
     hasCommunityOpp: false
   });
-  const addToastRef = useRef<(msg: string, type?: 'info' | 'success' | 'error') => void>(() => {});
+  const backActionsRef = useRef({
+    clearOutgoingChallenge: (_cancelRemote?: boolean) => {},
+    clearPendingPrivateRoom: (_cancelRemote?: boolean) => {},
+    handleCancelMatchmaking: () => {},
+    handleDeclineChallenge: (_c: DirectChallenge) => {}
+  });
   const exitGuardBypassRef = useRef<boolean>(false);
+
+  const pushHistoryEntry = useCallback((tag: string) => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.history.pushState({ xoArenaGuard: true, tag, ts: Date.now() }, '', window.location.href);
+    } catch {
+      // Ignore restricted history contexts
+    }
+  }, []);
 
   useEffect(() => {
     backStateRef.current = {
       activeTab,
       adminModalOpen,
       upgradeModalOpen,
+      authModalOpen,
+      localSetupOpen,
+      vpnBlockOpen: vpnBlockState.isOpen,
       confirmDialogOpen: Boolean(confirmDialog),
       resultModalOpen: Boolean(resultModal.isOpen),
+      incomingChallenge,
+      outgoingChallengeOpen: Boolean(outgoingChallenge),
+      createdRoomCodeOpen: Boolean(createdRoomCode),
+      isMatchmaking,
       isOnlineMatch: activeTab === 'arena' && gameMode === 'online',
       hasCommunityOpp: Boolean(activeCommunityOpponent)
     };
+
+    // Push a History entry whenever navigating to a new tab
+    if (activeTab !== prevTabRef.current) {
+      if (!isHandlingPopRef.current) {
+        if (activeTab === 'home') {
+          navStackRef.current = ['home'];
+        } else {
+          const stack = navStackRef.current;
+          if (stack[stack.length - 1] !== activeTab) {
+            navStackRef.current = [...stack, activeTab].slice(-15);
+          }
+        }
+        pushHistoryEntry(`tab:${activeTab}`);
+      }
+      prevTabRef.current = activeTab;
+    }
+
+    // Push a History entry whenever a new modal, popup, room, or matchmaking state opens
+    const openOverlays: string[] = [];
+    if (isMatchmaking) openOverlays.push('matchmaking');
+    if (createdRoomCode) openOverlays.push('room');
+    if (outgoingChallenge) openOverlays.push('outgoing');
+    if (incomingChallenge) openOverlays.push('incoming');
+    if (resultModal.isOpen) openOverlays.push('result');
+    if (localSetupOpen) openOverlays.push('localSetup');
+    if (authModalOpen) openOverlays.push('auth');
+    if (upgradeModalOpen) openOverlays.push('upgrade');
+    if (adminModalOpen) openOverlays.push('admin');
+    if (vpnBlockState.isOpen) openOverlays.push('vpn');
+    const prevSet = new Set(prevOverlayKeysRef.current ? prevOverlayKeysRef.current.split('|') : []);
+    const openedNew = openOverlays.some((k) => !prevSet.has(k));
+    prevOverlayKeysRef.current = openOverlays.join('|');
+
+    if (openedNew && !isHandlingPopRef.current) {
+      pushHistoryEntry(`overlay:${openOverlays[openOverlays.length - 1]}`);
+    }
+
+    isHandlingPopRef.current = false;
   }, [
     activeTab,
     adminModalOpen,
     upgradeModalOpen,
+    authModalOpen,
+    localSetupOpen,
+    vpnBlockState.isOpen,
     confirmDialog,
     resultModal.isOpen,
+    incomingChallenge,
+    outgoingChallenge,
+    createdRoomCode,
+    isMatchmaking,
     gameMode,
-    activeCommunityOpponent
+    activeCommunityOpponent,
+    pushHistoryEntry
   ]);
 
   // Android hardware / gesture Back button handler via History API
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    const pushGuardState = () => {
-      try {
-        window.history.pushState({ xoArenaGuard: true }, '', window.location.href);
-      } catch {
-        // Ignore restricted history contexts
-      }
-    };
-
     if (!window.history.state || !window.history.state.xoArenaGuard) {
-      pushGuardState();
+      pushHistoryEntry('root');
     }
+
+    const cleanupCommunityArena = () => {
+      if (aiMoveTimerRef.current) {
+        clearTimeout(aiMoveTimerRef.current);
+        aiMoveTimerRef.current = null;
+      }
+      if (communityChatTimerRef.current) {
+        clearTimeout(communityChatTimerRef.current);
+        communityChatTimerRef.current = null;
+      }
+      if (communityTypingTimerRef.current) {
+        clearTimeout(communityTypingTimerRef.current);
+        communityTypingTimerRef.current = null;
+      }
+      pendingUserMessagesRef.current = [];
+      setOpponentTypingName(null);
+      setActiveCommunityOpponent(null);
+      setChatMessages([]);
+    };
 
     const handlePopState = () => {
       if (exitGuardBypassRef.current) return;
 
       const s = backStateRef.current;
+      isHandlingPopRef.current = true;
 
-      // 1) Close open confirmation dialog first
+      // 1) Close open confirmation dialog first (including exit dialog)
       if (s.confirmDialogOpen) {
         setConfirmDialog(null);
-        pushGuardState();
+        pushHistoryEntry('guard');
         return;
       }
 
-      // 2) Close Admin Center or Upgrade modal first
+      // 2) Close active modals / popups / rooms / matchmaking one step at a time
+      if (s.vpnBlockOpen) {
+        pendingBlockedActionRef.current = null;
+        setVpnBlockState({ isOpen: false, reason: '' });
+        pushHistoryEntry('guard');
+        return;
+      }
       if (s.adminModalOpen) {
         setAdminModalOpen(false);
-        pushGuardState();
+        pushHistoryEntry('guard');
         return;
       }
       if (s.upgradeModalOpen) {
         setUpgradeModalOpen(false);
-        pushGuardState();
+        pushHistoryEntry('guard');
+        return;
+      }
+      if (s.authModalOpen) {
+        setAuthModalOpen(false);
+        pushHistoryEntry('guard');
+        return;
+      }
+      if (s.localSetupOpen) {
+        setLocalSetupOpen(false);
+        pushHistoryEntry('guard');
         return;
       }
       if (s.resultModalOpen) {
         setResultModal((prev) => ({ ...prev, isOpen: false }));
-        pushGuardState();
+        pushHistoryEntry('guard');
+        return;
+      }
+      if (s.incomingChallenge) {
+        backActionsRef.current.handleDeclineChallenge(s.incomingChallenge);
+        pushHistoryEntry('guard');
+        return;
+      }
+      if (s.outgoingChallengeOpen) {
+        backActionsRef.current.clearOutgoingChallenge(true);
+        pushHistoryEntry('guard');
+        return;
+      }
+      if (s.createdRoomCodeOpen) {
+        backActionsRef.current.clearPendingPrivateRoom(true);
+        pushHistoryEntry('guard');
+        return;
+      }
+      if (s.isMatchmaking) {
+        backActionsRef.current.handleCancelMatchmaking();
+        pushHistoryEntry('guard');
         return;
       }
 
-      // 3) If on any tab other than Play ('home'), navigate back to Play
+      // 3) Return to previous tab / home screen
       if (s.activeTab !== 'home') {
-        lastBackPressAtRef.current = 0;
         if (s.isOnlineMatch) {
+          isHandlingPopRef.current = false;
           setConfirmDialog({
             title: 'Leave Online Match?',
             message: 'Leaving now will end this live match for both players.',
-            confirmLabel: 'Leave Match',
+            cancelLabel: 'No',
+            confirmLabel: 'Yes',
             onConfirm: () => {
               setConfirmDialog(null);
               handleExitOnlineRef.current(true);
+              navStackRef.current = ['home'];
               setActiveTab('home');
             }
           });
+          pushHistoryEntry('guard');
+          return;
+        }
+
+        if (s.activeTab === 'arena' && s.hasCommunityOpp) {
+          cleanupCommunityArena();
+        }
+
+        const stack = navStackRef.current;
+        if (stack.length > 1) {
+          stack.pop();
+          const prevTab = stack[stack.length - 1] || 'home';
+          setActiveTab(prevTab);
         } else {
-          if (s.activeTab === 'arena' && s.hasCommunityOpp) {
-            if (aiMoveTimerRef.current) {
-              clearTimeout(aiMoveTimerRef.current);
-              aiMoveTimerRef.current = null;
-            }
-            if (communityChatTimerRef.current) {
-              clearTimeout(communityChatTimerRef.current);
-              communityChatTimerRef.current = null;
-            }
-            if (communityTypingTimerRef.current) {
-              clearTimeout(communityTypingTimerRef.current);
-              communityTypingTimerRef.current = null;
-            }
-            pendingUserMessagesRef.current = [];
-            setOpponentTypingName(null);
-            setActiveCommunityOpponent(null);
-            setChatMessages([]);
-          }
+          navStackRef.current = ['home'];
           setActiveTab('home');
         }
-        pushGuardState();
+        pushHistoryEntry('guard');
         return;
       }
 
-      // 4) On Play ('home') tab: require double press within 2 seconds to show exit confirmation
-      const now = Date.now();
-      if (lastBackPressAtRef.current > 0 && now - lastBackPressAtRef.current <= 2000) {
-        lastBackPressAtRef.current = 0;
-        setConfirmDialog({
-          title: 'Exit App',
-          message: 'Do you want to leave the app?',
-          confirmLabel: 'OK',
-          onConfirm: () => {
-            setConfirmDialog(null);
-            exitGuardBypassRef.current = true;
-            const bridge = (window as unknown as { AndroidSecurity?: { exitApp?: () => void } }).AndroidSecurity;
-            if (bridge && typeof bridge.exitApp === 'function') {
-              bridge.exitApp();
-            } else {
-              try {
-                window.history.go(-2);
-              } catch {
-                // ignore
-              }
-            }
+      // 4) On Home screen with no active modal/popup/room: show custom in-app exit confirmation
+      isHandlingPopRef.current = false;
+      setConfirmDialog({
+        title: 'Leave App',
+        message: 'Do you want to leave app?',
+        cancelLabel: 'No',
+        confirmLabel: 'Yes',
+        onConfirm: () => {
+          setConfirmDialog(null);
+          exitGuardBypassRef.current = true;
+          const bridge = (window as unknown as { AndroidSecurity?: { exitApp?: () => void } }).AndroidSecurity;
+          if (bridge && typeof bridge.exitApp === 'function') {
+            bridge.exitApp();
+            return;
           }
-        });
-      } else {
-        lastBackPressAtRef.current = now;
-        addToastRef.current('Press back again to exit', 'info');
-      }
+          const navApp = (navigator as unknown as { app?: { exitApp?: () => void } }).app;
+          if (navApp && typeof navApp.exitApp === 'function') {
+            navApp.exitApp();
+            return;
+          }
+          try {
+            window.close();
+          } catch {
+            // ignore
+          }
+        }
+      });
 
-      pushGuardState();
+      pushHistoryEntry('guard');
     };
 
     window.addEventListener('popstate', handlePopState);
     return () => {
       window.removeEventListener('popstate', handlePopState);
     };
-  }, []);
+  }, [pushHistoryEntry]);
 
   const handleCloseResultModal = useCallback(() => {
     setResultModal((prev) => ({ ...prev, isOpen: false }));
@@ -493,7 +618,7 @@ export default function App() {
    * - If internet is ON and VPN/Private DNS is active, show the blocker popup.
    */
   const runWithOnlineAdGate = (onProceed: () => void) => {
-    if (profileRef.current.isPremium || profileRef.current.adFree) {
+    if (isPremiumActiveNow(Boolean(profileRef.current.isPremium || profileRef.current.adFree), profileRef.current.premiumExpiry)) {
       onProceed();
       return;
     }
@@ -589,7 +714,6 @@ export default function App() {
     }, 3200);
     toastTimersRef.current.add(timerId);
   };
-  addToastRef.current = addToast;
 
   const removeToast = (id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -790,26 +914,49 @@ export default function App() {
     };
   }, []);
 
-  // Real-time Ad-Free / Upgrade Status Listener (immediately stops online ads once Admin approves)
+  // Enforce 30-day premiumExpiry on initial load (handles cached/offline expired or legacy accounts without expiry)
+  useEffect(() => {
+    if (profile.isPremium || profile.adFree) {
+      if (!isPremiumActiveNow(true, profile.premiumExpiry)) {
+        const expiredProf: UserProfile = {
+          ...profileRef.current,
+          isPremium: false,
+          adFree: false
+        };
+        setProfile(expiredProf);
+        storage.saveProfile(expiredProf);
+      }
+    }
+  }, [profile.isPremium, profile.adFree, profile.premiumExpiry]);
+
+  // Real-time Ad-Free / Upgrade Status Listener (30-day validity from approval)
   useEffect(() => {
     if (!currentUser || currentUser.isAnonymous || profile.isGuest) {
       setUpgradeRequest(null);
       return;
     }
 
-    const unsubUpgrade = listenToMyUpgradeStatus(currentUser.uid, ({ isPremium, request }) => {
+    const unsubUpgrade = listenToMyUpgradeStatus(currentUser.uid, ({ isPremium, premiumExpiry, request }) => {
       setUpgradeRequest(request);
-      if (Boolean(profileRef.current.isPremium) !== isPremium) {
+      const wasActive = isPremiumActiveNow(Boolean(profileRef.current.isPremium || profileRef.current.adFree), profileRef.current.premiumExpiry);
+      const nextExpiry = premiumExpiry ?? null;
+      if (
+        Boolean(profileRef.current.isPremium) !== isPremium ||
+        (profileRef.current.premiumExpiry ?? null) !== nextExpiry
+      ) {
         const updated: UserProfile = {
           ...profileRef.current,
           isPremium,
-          adFree: isPremium
+          adFree: isPremium,
+          premiumExpiry: nextExpiry
         };
         setProfile(updated);
         storage.saveProfile(updated);
-        if (isPremium) {
+        if (isPremium && !wasActive) {
           unityAdsService.resetAdCounter();
-          addToast('Ad-Free Pass Activated! Enjoy zero ads.', 'success');
+          addToast('Ad-Free Pass Activated for 30 days!', 'success');
+        } else if (!isPremium && wasActive) {
+          addToast('Your 30-day Ad-Free pass has expired.', 'info');
         }
       }
     });
@@ -1461,7 +1608,7 @@ export default function App() {
       }
 
       // Simple 5-Match Rule: Only increment counter here — NEVER show an ad before Result Modal
-      if (!updatedProf.isPremium && !updatedProf.adFree) {
+      if (!isPremiumActiveNow(Boolean(updatedProf.isPremium || updatedProf.adFree), updatedProf.premiumExpiry)) {
         unityAdsService.recordMatchCompleted(false);
       }
 
@@ -1931,6 +2078,13 @@ export default function App() {
     addToast('Challenge declined.');
   };
 
+  backActionsRef.current = {
+    clearOutgoingChallenge,
+    clearPendingPrivateRoom,
+    handleCancelMatchmaking,
+    handleDeclineChallenge
+  };
+
   const handleSendChatMessage = (text: string) => {
     if (activeOnlineMatchId && currentUser) {
       setMatchTypingStatus(activeOnlineMatchId, currentUser.uid, false);
@@ -2344,7 +2498,8 @@ export default function App() {
             }}
             isLoggedIn={isSignedInAccount}
             isGuest={isGuestSession}
-            isPremium={Boolean(profile.isPremium || profile.adFree)}
+            isPremium={isPremiumActiveNow(Boolean(profile.isPremium || profile.adFree), profile.premiumExpiry)}
+            premiumExpiry={profile.premiumExpiry}
             premiumPrice={premiumPrice}
             upgradeStatus={upgradeRequest?.status ?? null}
             onOpenUpgrade={() => setUpgradeModalOpen(true)}
@@ -2388,7 +2543,7 @@ export default function App() {
                 }}
                 className="btn-3d-surface flex-1 py-2.5 text-xs font-bold"
               >
-                Cancel
+                {confirmDialog.cancelLabel || 'Cancel'}
               </button>
               <button
                 type="button"

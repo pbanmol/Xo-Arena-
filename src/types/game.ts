@@ -26,6 +26,7 @@ export interface UserProfile {
   blockedUids: string[];
   isPremium?: boolean;
   adFree?: boolean;
+  premiumExpiry?: number | null;
 }
 
 export interface UpgradeRequest {
@@ -40,6 +41,7 @@ export interface UpgradeRequest {
   status: 'pending' | 'approved' | 'rejected';
   rejectionReason?: string;
   reviewedBy?: string;
+  premiumExpiry?: number | null;
   createdAt?: any;
   updatedAt?: any;
   reviewedAt?: any;

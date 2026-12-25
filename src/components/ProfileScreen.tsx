@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { MatchRecord, UserProfile } from '../types/game';
 import { ACHIEVEMENTS, calculateLevelInfo } from '../services/storage';
+import { getPremiumRemainingDays, isPremiumActiveNow } from '../services/firebase';
 import { sound } from '../services/sound';
 import { Award, Camera, Check, CheckCircle2, Crown, Flame, History, Lock, LogIn, Trash2, Trophy } from 'lucide-react';
 
@@ -49,6 +50,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   const levelInfo = calculateLevelInfo(profile.xp);
   const winRate = profile.matches > 0 ? Math.round((profile.wins / profile.matches) * 100) : 0;
+  const isPremiumActive = isPremiumActiveNow(Boolean(profile.isPremium || profile.adFree), profile.premiumExpiry);
+  const remainingDays = isPremiumActive ? getPremiumRemainingDays(profile.premiumExpiry) : 0;
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -238,19 +241,19 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             }}
             className="w-full h-11 rounded-2xl btn-3d text-white font-display font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
             style={{
-              background: profile.isPremium
+              background: isPremiumActive
                 ? 'linear-gradient(135deg, #22c55e, #16a34a)'
                 : 'linear-gradient(135deg, #f59e0b, #ea580c)',
-              ['--btn-ledge' as any]: profile.isPremium ? '#15803d' : '#b45309'
+              ['--btn-ledge' as any]: isPremiumActive ? '#15803d' : '#b45309'
             }}
           >
-            {profile.isPremium ? <CheckCircle2 size={17} strokeWidth={2.5} /> : <Crown size={17} strokeWidth={2.5} />}
+            {isPremiumActive ? <CheckCircle2 size={17} strokeWidth={2.5} /> : <Crown size={17} strokeWidth={2.5} />}
             <span>
-              {profile.isPremium
-                ? 'Ad-Free Pass Active'
+              {isPremiumActive
+                ? `Ad-Free Active · ${remainingDays}d left`
                 : upgradeStatus === 'pending'
                 ? 'Upgrade Verification Pending'
-                : 'Upgrade Ad-Free (No Ads)'}
+                : 'Upgrade Ad-Free (30 Days)'}
             </span>
           </button>
         )}

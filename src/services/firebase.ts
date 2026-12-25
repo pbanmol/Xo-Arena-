@@ -79,6 +79,45 @@ export function isAuthorizedAdminUser(user?: User | null): boolean {
   return false;
 }
 
+export const PREMIUM_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
+
+export function getPremiumExpiryMs(rawExpiry: any): number | null {
+  if (rawExpiry === null || rawExpiry === undefined || rawExpiry === '' || rawExpiry === 0) {
+    return null;
+  }
+  if (typeof rawExpiry === 'number' && Number.isFinite(rawExpiry) && rawExpiry > 0) {
+    return rawExpiry;
+  }
+  if (typeof rawExpiry?.toMillis === 'function') {
+    const ms = rawExpiry.toMillis();
+    return Number.isFinite(ms) && ms > 0 ? ms : null;
+  }
+  if (typeof rawExpiry === 'string') {
+    const parsed = Number(rawExpiry);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    const dateMs = Date.parse(rawExpiry);
+    return Number.isFinite(dateMs) && dateMs > 0 ? dateMs : null;
+  }
+  return null;
+}
+
+export function isPremiumActiveNow(
+  isPremiumFlag?: boolean,
+  rawExpiry?: any,
+  nowMs: number = Date.now()
+): boolean {
+  if (!isPremiumFlag) return false;
+  const expiryMs = getPremiumExpiryMs(rawExpiry);
+  if (expiryMs === null) return false;
+  return nowMs < expiryMs;
+}
+
+export function getPremiumRemainingDays(rawExpiry?: any, nowMs: number = Date.now()): number {
+  const expiryMs = getPremiumExpiryMs(rawExpiry);
+  if (expiryMs === null || nowMs >= expiryMs) return 0;
+  return Math.max(1, Math.ceil((expiryMs - nowMs) / (24 * 60 * 60 * 1000)));
+}
+
 /**
  * Sequential Incremental UID Generator (2, 3, 4...)
  * UID 1 is reserved for the Arena creator (PBX); all other registered players get unique sequential IDs.
@@ -411,8 +450,21 @@ export async function syncUserProfile(profile: UserProfile, isExplicitUpdate: bo
         streak: Number(profile.streak ?? data.streak ?? 0),
         bestStreak: Math.max(Number(profile.bestStreak || 0), Number(data.bestStreak || 0)),
         blockedUids: Array.isArray(data.blockedUids) ? data.blockedUids : (profile.blockedUids || []),
-        isPremium: Boolean(data.isPremium || data.adFree || profile.isPremium || profile.adFree),
-        adFree: Boolean(data.adFree || data.isPremium || profile.adFree || profile.isPremium)
+        ...(() => {
+          const remoteExpiry = getPremiumExpiryMs(data.premiumExpiry);
+          const localExpiry = getPremiumExpiryMs(profile.premiumExpiry);
+          const bestExpiry =
+            remoteExpiry !== null && localExpiry !== null
+              ? Math.max(remoteExpiry, localExpiry)
+              : (remoteExpiry ?? localExpiry);
+          const rawFlag = Boolean(data.isPremium || data.adFree || profile.isPremium || profile.adFree);
+          const active = isPremiumActiveNow(rawFlag, bestExpiry);
+          return {
+            isPremium: active,
+            adFree: active,
+            premiumExpiry: bestExpiry
+          };
+        })()
       };
 
       await setDoc(userRef, {
@@ -2599,19 +2651,35 @@ export async function submitUpgradeRequest(params: {
 
 export function listenToMyUpgradeStatus(
   uid: string,
-  onUpdate: (status: { isPremium: boolean; request: UpgradeRequest | null }) => void
+  onUpdate: (status: { isPremium: boolean; premiumExpiry: number | null; request: UpgradeRequest | null }) => void
 ): Unsubscribe {
   if (!uid || uid.startsWith('guest_')) {
     return () => {};
   }
 
-  let userPremium = false;
+  let userPremiumFlag = false;
+  let userExpiryMs: number | null = null;
   let latestReq: UpgradeRequest | null = null;
 
   const emit = () => {
+    const nowMs = Date.now();
     const reqApproved = latestReq?.status === 'approved';
+    const reqExpiryMs = getPremiumExpiryMs(latestReq?.premiumExpiry);
+    const userActive = isPremiumActiveNow(userPremiumFlag, userExpiryMs, nowMs);
+    const reqActive = isPremiumActiveNow(reqApproved, reqExpiryMs, nowMs);
+    const active = Boolean(userActive || reqActive);
+    const bestExpiry =
+      userActive && reqActive
+        ? Math.max(userExpiryMs || 0, reqExpiryMs || 0)
+        : userActive
+        ? userExpiryMs
+        : reqActive
+        ? reqExpiryMs
+        : (userExpiryMs ?? reqExpiryMs);
+
     onUpdate({
-      isPremium: Boolean(userPremium || reqApproved),
+      isPremium: active,
+      premiumExpiry: bestExpiry ?? null,
       request: latestReq
     });
   };
@@ -2621,9 +2689,11 @@ export function listenToMyUpgradeStatus(
     (snap) => {
       if (snap.exists()) {
         const d = snap.data();
-        userPremium = Boolean(d.isPremium || d.adFree);
+        userPremiumFlag = Boolean(d.isPremium || d.adFree);
+        userExpiryMs = getPremiumExpiryMs(d.premiumExpiry);
       } else {
-        userPremium = false;
+        userPremiumFlag = false;
+        userExpiryMs = null;
       }
       emit();
     },
@@ -2771,11 +2841,13 @@ export async function reviewUpgradeRequest(
   const batch = writeBatch(db);
 
   if (decision === 'approved') {
+    const premiumExpiry = Date.now() + PREMIUM_DURATION_MS;
     batch.set(
       reqRef,
       {
         status: 'approved',
         rejectionReason: '',
+        premiumExpiry,
         reviewedBy: user.email || ADMIN_EMAIL,
         reviewedAt: serverTimestamp(),
         updatedAt: serverTimestamp()
@@ -2787,6 +2859,7 @@ export async function reviewUpgradeRequest(
       {
         isPremium: true,
         adFree: true,
+        premiumExpiry,
         premiumGrantedBy: user.email || ADMIN_EMAIL,
         premiumGrantedAt: serverTimestamp(),
         updatedAt: serverTimestamp()
@@ -2810,6 +2883,7 @@ export async function reviewUpgradeRequest(
       {
         isPremium: false,
         adFree: false,
+        premiumExpiry: 0,
         updatedAt: serverTimestamp()
       },
       { merge: true }
@@ -2831,6 +2905,8 @@ export function listenToAllRegisteredUsers(
       snapshot.forEach((docSnap) => {
         const d = docSnap.data();
         if (d && !d.isGuest && !d.isFake) {
+          const expiryMs = getPremiumExpiryMs(d.premiumExpiry);
+          const active = isPremiumActiveNow(Boolean(d.isPremium || d.adFree), expiryMs);
           list.push({
             uid: docSnap.id,
             numericUid: Number(d.numericUid || 0),
@@ -2848,8 +2924,9 @@ export function listenToAllRegisteredUsers(
             streak: Number(d.streak || 0),
             bestStreak: Number(d.bestStreak || 0),
             blockedUids: Array.isArray(d.blockedUids) ? d.blockedUids : [],
-            isPremium: Boolean(d.isPremium || d.adFree),
-            adFree: Boolean(d.adFree || d.isPremium)
+            isPremium: active,
+            adFree: active,
+            premiumExpiry: expiryMs
           });
         }
       });
@@ -2877,6 +2954,7 @@ export async function setUserPremiumStatus(
     {
       isPremium: enablePremium,
       adFree: enablePremium,
+      premiumExpiry: enablePremium ? Date.now() + PREMIUM_DURATION_MS : 0,
       ...(enablePremium
         ? {
             premiumGrantedBy: user.email || ADMIN_EMAIL,

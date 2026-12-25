@@ -3,6 +3,8 @@ import QRCode from 'qrcode';
 import { UpgradeRequest, UserProfile } from '../types/game';
 import {
   buildUpiPaymentUrl,
+  getPremiumRemainingDays,
+  isPremiumActiveNow,
   submitUpgradeRequest,
   UPGRADE_UPI_ID
 } from '../services/firebase';
@@ -88,7 +90,14 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
 
   if (!isOpen) return null;
 
-  const isPremiumActive = Boolean(profile.isPremium || profile.adFree || upgradeRequest?.status === 'approved');
+  const isPremiumActive =
+    isPremiumActiveNow(Boolean(profile.isPremium || profile.adFree), profile.premiumExpiry) ||
+    isPremiumActiveNow(upgradeRequest?.status === 'approved', upgradeRequest?.premiumExpiry);
+  const activeExpiry = isPremiumActiveNow(Boolean(profile.isPremium || profile.adFree), profile.premiumExpiry)
+    ? profile.premiumExpiry
+    : upgradeRequest?.premiumExpiry;
+  const remainingDays = isPremiumActive ? getPremiumRemainingDays(activeExpiry) : 0;
+  const isExpiredPass = !isPremiumActive && upgradeRequest?.status === 'approved';
   const isPending = !isPremiumActive && upgradeRequest?.status === 'pending';
   const isRejected = !isPremiumActive && upgradeRequest?.status === 'rejected';
 
@@ -207,7 +216,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
                 Upgrade Ad-Free
               </h3>
               <p className="text-[11px] font-semibold" style={{ color: 'var(--text-muted)' }}>
-                Zero ads permanently · ₹{premiumPrice} one-time
+                Zero ads for 30 days · ₹{premiumPrice}
               </p>
             </div>
           </div>
@@ -239,8 +248,14 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
             <div className="font-display font-bold text-lg" style={{ color: 'var(--text-main)' }}>
               Ad-Free Pass Active!
             </div>
+            <div
+              className="text-xs font-display font-bold px-3 py-1 rounded-xl"
+              style={{ backgroundColor: 'rgba(34, 197, 94, 0.14)', color: '#16a34a' }}
+            >
+              {remainingDays} day{remainingDays === 1 ? '' : 's'} remaining
+            </div>
             <p className="text-xs font-medium leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-              Your account is verified. You will never see ads in online or offline matches.
+              Your account is verified. Ads are disabled in online and offline matches for 30 days from approval.
             </p>
           </div>
         ) : !isLoggedIn ? (
@@ -257,7 +272,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
                 Sign In Required to Upgrade
               </div>
               <p className="text-xs font-medium mt-1 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                Sign in with your XO Arena account so your Ad-Free pass stays linked forever across devices.
+                Sign in with your XO Arena account so your 30-day Ad-Free pass stays linked across devices.
               </p>
             </div>
             <button
@@ -292,6 +307,26 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
           </div>
         ) : (
           <>
+            {isExpiredPass && (
+              <div
+                className="p-3.5 rounded-2xl border-2 flex items-start gap-2.5 text-left"
+                style={{
+                  backgroundColor: 'rgba(245,158,11,0.08)',
+                  borderColor: '#f59e0b'
+                }}
+              >
+                <Clock size={18} strokeWidth={2.5} className="text-amber-500 flex-shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-display font-bold text-xs text-amber-500">
+                    30-Day Pass Expired
+                  </div>
+                  <div className="text-[11px] font-medium mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                    Your previous Ad-Free pass has expired. Submit a new payment below to renew for another 30 days.
+                  </div>
+                </div>
+              </div>
+            )}
+
             {isRejected && (
               <div
                 className="p-3.5 rounded-2xl border-2 flex items-start gap-2.5 text-left"

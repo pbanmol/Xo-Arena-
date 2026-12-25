@@ -5,7 +5,9 @@ import {
   acquireAdminSessionLock,
   ADMIN_EMAIL,
   claimAdminDeviceLock,
+  getPremiumRemainingDays,
   isAuthorizedAdminUser,
+  isPremiumActiveNow,
   isValidQrImageSource,
   isValidUpiId,
   listenToAllRegisteredUsers,
@@ -379,13 +381,14 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
   const handleToggleUserPremium = async (u: UserProfile) => {
     sound.playClick();
-    const nextState = !Boolean(u.isPremium || u.adFree);
+    const isActive = isPremiumActiveNow(Boolean(u.isPremium || u.adFree), u.premiumExpiry);
+    const nextState = !isActive;
     setBusyUid(u.uid);
     try {
       await setUserPremiumStatus(u.uid, nextState);
       onToast(
         nextState
-          ? `${u.displayName} is now Ad-Free!`
+          ? `${u.displayName} granted 30-day Ad-Free!`
           : `Removed Ad-Free from ${u.displayName}.`,
         'success'
       );
@@ -1128,19 +1131,27 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                             style={{
                               backgroundColor:
                                 req.status === 'approved'
-                                  ? 'rgba(34, 197, 94, 0.18)'
+                                  ? isPremiumActiveNow(true, req.premiumExpiry)
+                                    ? 'rgba(34, 197, 94, 0.18)'
+                                    : 'rgba(148, 163, 184, 0.2)'
                                   : req.status === 'rejected'
                                   ? 'rgba(239, 68, 68, 0.18)'
                                   : 'rgba(245, 158, 11, 0.18)',
                               color:
                                 req.status === 'approved'
-                                  ? '#4ade80'
+                                  ? isPremiumActiveNow(true, req.premiumExpiry)
+                                    ? '#4ade80'
+                                    : '#cbd5e1'
                                   : req.status === 'rejected'
                                   ? '#f87171'
                                   : '#fbbf24'
                             }}
                           >
-                            {req.status}
+                            {req.status === 'approved'
+                              ? isPremiumActiveNow(true, req.premiumExpiry)
+                                ? `${getPremiumRemainingDays(req.premiumExpiry)}d left`
+                                : 'expired'
+                              : req.status}
                           </span>
                         </div>
 
@@ -1240,7 +1251,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 ) : (
                   <div className="flex flex-col gap-2">
                     {filteredUsers.map((u) => {
-                      const active = Boolean(u.isPremium || u.adFree);
+                      const active = isPremiumActiveNow(Boolean(u.isPremium || u.adFree), u.premiumExpiry);
+                      const daysLeft = active ? getPremiumRemainingDays(u.premiumExpiry) : 0;
                       return (
                         <div
                           key={u.uid}
@@ -1259,7 +1271,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                               {active && <Crown size={13} style={{ color: DARK.amber }} className="flex-shrink-0" />}
                             </div>
                             <div className="text-[11px] font-mono" style={{ color: DARK.muted }}>
-                              #{u.numericUid || '-'} · LVL {u.level || 1}
+                              #{u.numericUid || '-'} · LVL {u.level || 1}{active ? ` · ${daysLeft}d left` : ''}
                             </div>
                           </div>
 
