@@ -63,9 +63,12 @@ jobs:
       - name: Verify APK exists and signature is valid (v1 + v2)
         run: |
           set -e
-          apk_path="android/app/build/outputs/apk/release/app-release.apk"
+          apk_path="android/app/build/outputs/apk/release/Xo-Arena.apk"
           if [ ! -f "$apk_path" ]; then
-            echo "Error: Expected release APK not found at $apk_path"
+            apk_path="android/app/build/outputs/apk/release/app-release.apk"
+          fi
+          if [ ! -f "$apk_path" ]; then
+            echo "Error: Expected release APK not found"
             find android/app/build/outputs/apk -name "*.apk" || true
             exit 1
           fi
@@ -83,21 +86,27 @@ jobs:
             echo "Warning: apksigner not found; skipping signature printout"
           fi
 
-      - name: Upload signed APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: xo-arena-signed-apk
-          path: android/app/build/outputs/apk/release/app-release.apk
-          retention-days: 7
-          if-no-files-found: error
-
       - name: Prepare APK release asset
         id: prep_asset
         run: |
-          mkdir -p release_asset_dir
-          asset_name="xo-arena-v1.2.0-build-${{ github.run_number }}.apk"
-          cp android/app/build/outputs/apk/release/app-release.apk "release_asset_dir/$asset_name"
-          echo "asset_path=release_asset_dir/$asset_name" >> $GITHUB_OUTPUT
+          set -e
+          src_apk="android/app/build/outputs/apk/release/Xo-Arena.apk"
+          if [ ! -f "$src_apk" ]; then
+            src_apk="android/app/build/outputs/apk/release/app-release.apk"
+          fi
+          mkdir -p artifact_dir release_asset_dir
+          cp "$src_apk" "artifact_dir/Xo Arena.apk"
+          cp "$src_apk" "release_asset_dir/Xo-Arena.apk"
+          echo "artifact_path=artifact_dir/Xo Arena.apk" >> $GITHUB_OUTPUT
+          echo "asset_path=release_asset_dir/Xo-Arena.apk" >> $GITHUB_OUTPUT
+
+      - name: Upload signed APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Xo Arena
+          path: ${{ steps.prep_asset.outputs.artifact_path }}
+          retention-days: 7
+          if-no-files-found: error
 
       - name: Publish APK to GitHub Releases
         id: publish_release
@@ -107,12 +116,13 @@ jobs:
         run: |
           asset_path="${{ steps.prep_asset.outputs.asset_path }}"
           tag="release-apk-build-${{ github.run_number }}-${{ github.run_attempt }}"
-          title="XO Arena v1.2.0 (Build #${{ github.run_number }})"
-          gh release create "$tag" "$asset_path" \
+          title="Xo Arena v1.2.0 (Build #${{ github.run_number }})"
+          gh release create "$tag" "${asset_path}#Xo Arena.apk" \
             --target "${{ github.sha }}" \
             --title "$title" \
             --latest \
             --notes "Signed, R8-shrunk lightweight Android APK built by GitHub Actions.
+          - App: Xo Arena
           - Version: 1.2.0 (Build #${{ github.run_number }})
           - Signature: v1 + v2 verified
           - Commit: ${{ github.sha }}"
@@ -130,7 +140,7 @@ jobs:
         run: |
           echo "### APK Build & Release Report" >> $GITHUB_STEP_SUMMARY
           if [ "${{ steps.publish_release.outcome }}" == "success" ]; then
-            echo "✅ Signed Release APK published successfully!" >> $GITHUB_STEP_SUMMARY
+            echo "✅ Signed Release APK (**Xo Arena.apk**) published successfully!" >> $GITHUB_STEP_SUMMARY
           elif [ "${{ steps.build_gradle.outcome }}" == "success" ]; then
-            echo "The Actions artifact named **xo-arena-signed-apk** is available for direct download." >> $GITHUB_STEP_SUMMARY
+            echo "The Actions artifact named **Xo Arena** (**Xo Arena.apk**) is available for direct download." >> $GITHUB_STEP_SUMMARY
           fi

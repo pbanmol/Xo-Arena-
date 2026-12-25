@@ -1,6 +1,6 @@
 {
 	"appId": "com.xoarena.game",
-	"appName": "XO Arena",
+	"appName": "Xo Arena",
 	"webDir": "dist",
 	"bundledWebRuntime": false
 }
